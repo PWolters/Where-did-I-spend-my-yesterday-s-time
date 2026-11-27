@@ -2,9 +2,6 @@ configuration:
   uhrzeit:
     name: Time
     description: When the report for the previous day is created (HH:MM).
-  personen:
-    name: Persons
-    description: person entities for the timeline. Empty = all persons.
   farben:
     name: Colors
     description: Custom colors per place (zone name as in HA, color as #RRGGBB).

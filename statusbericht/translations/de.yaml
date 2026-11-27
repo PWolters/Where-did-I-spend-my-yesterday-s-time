@@ -2,9 +2,6 @@ configuration:
   uhrzeit:
     name: Uhrzeit
     description: Wann der Bericht für den Vortag erstellt wird (HH:MM).
-  personen:
-    name: Personen
-    description: person-Entitäten für den Zeitstrahl. Leer = alle Personen.
   farben:
     name: Farben
     description: Eigene Farben je Ort (Ortsname wie in HA, Farbe als #RRGGBB).
@@ -40,7 +37,7 @@ configuration:
     name: SMTP-Passwort
   absender:
     name: Absender
-    description: Leer = SMTP-Benutzer.
+    description: E-Mail-Adresse des Absenders. Leer = SMTP-Benutzer, falls dieser eine E-Mail-Adresse ist.
   aufbewahrung_tage:
     name: Aufbewahrung (Tage)
     description: Ältere Berichte werden gelöscht. 0 = nie löschen.

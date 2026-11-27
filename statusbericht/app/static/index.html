@@ -38,6 +38,9 @@
   .ok { color: var(--ok); } .fehler { color: var(--fehler); }
   .leer { color: var(--leise); padding: 8px 0; }
   .klein { font-size: 12px; color: var(--leise); }
+  .personen { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .personen label { font-size: 15px; }
+  .personen .klein { margin-left: 4px; }
 </style>
 </head>
 <body>
@@ -53,6 +56,16 @@
       <button class="primaer" id="erstellen">Erstellen</button>
     </div>
     <div class="meldung" id="meldung"></div>
+  </section>
+
+  <section class="karte">
+    <h2>Bewohner</h2>
+    <div class="info">Welche Personen erscheinen im Bericht?</div>
+    <div id="personen" class="personen">…</div>
+    <div class="zeile" style="margin-top:10px">
+      <button id="personenSpeichern">Speichern</button>
+    </div>
+    <div class="meldung" id="personenMeldung"></div>
   </section>
 
   <section class="karte">
@@ -132,6 +145,37 @@ async function laden() {
     </tr>`).join("");
 }
 
+async function personenLaden() {
+  const el = $("personen");
+  try {
+    const r = await api("api/personen");
+    if (!r.ok) { el.innerHTML = `<span class="fehler">${esc(r.meldung)}</span>`; return; }
+    if (!r.personen.length) { el.innerHTML = `<span class="leer">Keine Personen in Home Assistant gefunden.</span>`; return; }
+    el.innerHTML = r.personen.map(p => `
+      <label><input type="checkbox" value="${esc(p.entity_id)}" ${p.gewaehlt ? "checked" : ""}>
+        ${esc(p.name)} <span class="klein">${esc(p.entity_id)}</span></label>`).join("");
+  } catch (err) {
+    el.innerHTML = `<span class="fehler">Fehler: ${esc(err.message)}</span>`;
+  }
+}
+
+$("personenSpeichern").onclick = async () => {
+  const boxen = [...document.querySelectorAll("#personen input[type=checkbox]")];
+  const gewaehlt = boxen.filter(b => b.checked).map(b => b.value);
+  if (!gewaehlt.length) {
+    meldung($("personenMeldung"), "Bitte mindestens eine Person auswählen.", false);
+    return;
+  }
+  // alle gewählt -> leere Liste speichern, dann kommen neue Personen automatisch dazu
+  const auswahl = gewaehlt.length === boxen.length ? [] : gewaehlt;
+  try {
+    await api("api/personen", {personen: auswahl});
+    meldung($("personenMeldung"), "Gespeichert.", true);
+  } catch (err) {
+    meldung($("personenMeldung"), "Fehler: " + err.message, false);
+  }
+};
+
 $("erstellen").onclick = async () => {
   const btn = $("erstellen");
   btn.disabled = true;
@@ -195,6 +239,7 @@ $("archiv").onclick = async (ev) => {
 };
 
 laden().catch(err => meldung($("meldung"), "Fehler beim Laden: " + err.message, false));
+personenLaden();
 </script>
 </body>
 </html>

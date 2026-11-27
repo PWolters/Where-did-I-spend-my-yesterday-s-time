@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+- Bewohner werden jetzt in der Weboberfläche aus den vorhandenen Personen ausgewählt (Option `personen` entfällt)
+- Feld „Absender“ akzeptiert leere Eingabe beim Speichern; klare Fehlermeldung, wenn keine gültige Absenderadresse vorhanden ist
+
 ## 1.0.0
 - Erste Version: Aufenthaltsorte der Bewohner als Zeitstrahl, Top-3-Orte mit Dauer
 - Druck direkt per IPP oder über einen CUPS-Server

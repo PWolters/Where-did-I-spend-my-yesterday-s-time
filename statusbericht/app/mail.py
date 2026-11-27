@@ -20,9 +20,12 @@ def _senden(optionen, betreff, text, anhang):
     if not optionen.get("smtp_server"):
         raise RuntimeError("Kein SMTP-Server konfiguriert")
 
-    absender = optionen.get("absender") or optionen.get("smtp_benutzer")
-    if not absender:
-        raise RuntimeError("Kein Absender konfiguriert")
+    absender = (optionen.get("absender") or "").strip()
+    if not absender and "@" in (optionen.get("smtp_benutzer") or ""):
+        absender = optionen["smtp_benutzer"].strip()
+    if "@" not in absender:
+        raise RuntimeError("Kein gültiger Absender konfiguriert – bitte im Feld "
+                           "„Absender“ eine E-Mail-Adresse eintragen")
 
     msg = EmailMessage()
     msg["Subject"] = betreff

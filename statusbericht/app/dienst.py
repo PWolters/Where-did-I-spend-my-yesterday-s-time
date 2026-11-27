@@ -3,6 +3,7 @@ Statusbericht-Dienst: Daten holen, PDF erzeugen, drucken, mailen, aufräumen.
 """
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -16,6 +17,7 @@ import mail
 _LOGGER = logging.getLogger("statusbericht")
 
 ORDNER = os.environ.get("BERICHT_ORDNER", "/share/statusbericht")
+AUSWAHL_DATEI = os.environ.get("AUSWAHL_DATEI", "/data/auswahl.json")
 DATEINAME = re.compile(r"^statusbericht_(\d{4}-\d{2}-\d{2})\.pdf$")
 
 
@@ -32,6 +34,7 @@ class Dienst:
         self.tz = ZoneInfo("Europe/Berlin")
         self._sperre = asyncio.Lock()
         self.letzter_lauf = None          # {"zeit", "tag", "ok", "meldung"}
+        self.auswahl = self._auswahl_laden()   # gewählte person-Entitäten, leer = alle
         os.makedirs(ORDNER, exist_ok=True)
 
     async def starten(self):
@@ -41,6 +44,40 @@ class Dienst:
         except Exception as e:
             _LOGGER.warning("Zeitzone aus HA nicht lesbar, nutze Europe/Berlin: %s", e)
         _LOGGER.info("Zeitzone: %s, Berichtsordner: %s", self.tz, ORDNER)
+
+    # --- Personenauswahl (in der Weboberfläche gepflegt) ----------------
+
+    def _auswahl_laden(self):
+        try:
+            with open(AUSWAHL_DATEI, encoding="utf-8") as f:
+                return list(json.load(f).get("personen", []))
+        except FileNotFoundError:
+            return []
+        except Exception as e:
+            _LOGGER.warning("Personenauswahl nicht lesbar: %s", e)
+            return []
+
+    def auswahl_speichern(self, personen):
+        self.auswahl = [p for p in personen if str(p).startswith("person.")]
+        tmp = AUSWAHL_DATEI + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"personen": self.auswahl}, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, AUSWAHL_DATEI)
+        _LOGGER.info("Personenauswahl gespeichert: %s",
+                     ", ".join(self.auswahl) or "alle Personen")
+
+    async def personen_liste(self):
+        """Alle person-Entitäten mit Anzeigename und Auswahlstatus."""
+        liste = []
+        for z in await self.ha.zustaende():
+            eid = z["entity_id"]
+            if eid.startswith("person."):
+                liste.append({
+                    "entity_id": eid,
+                    "name": z.get("attributes", {}).get("friendly_name") or eid,
+                    "gewaehlt": (not self.auswahl) or eid in self.auswahl,
+                })
+        return sorted(liste, key=lambda p: p["name"].lower())
 
     # --- Hilfen -----------------------------------------------------------
 
@@ -124,9 +161,8 @@ class Dienst:
     async def _pdf_erzeugen(self, tag):
         start, ende = bericht.tagesgrenzen(tag, self.tz)
 
-        personen_ids = list(self.optionen.get("personen") or [])
-        if not personen_ids:
-            personen_ids = await self.ha.personen()
+        vorhanden = await self.ha.personen()
+        personen_ids = [p for p in self.auswahl if p in vorhanden] or vorhanden
         if not personen_ids:
             raise RuntimeError("Keine person-Entitäten gefunden")
 

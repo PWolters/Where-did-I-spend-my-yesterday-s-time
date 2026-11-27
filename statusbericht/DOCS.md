@@ -18,7 +18,6 @@ den Namen eurer Zonen.
 | Option | Bedeutung |
 |---|---|
 | `uhrzeit` | Wann der Bericht für den Vortag erstellt wird, z. B. `05:30` |
-| `personen` | `person`-Entitäten, leer = alle |
 | `farben` | Eigene Farben, z. B. `ort: Büro`, `farbe: "#1565c0"` |
 | `drucken` | Automatisch drucken |
 | `druckmodus` | `ipp` = direkt an den Drucker, `cups` = über CUPS-Server |
@@ -26,8 +25,15 @@ den Namen eurer Zonen.
 | `cups_server` / `cups_drucker` | Für `cups`, z. B. `192.168.1.10:631` / `LaserJet` |
 | `mail` | Automatisch per E-Mail verschicken |
 | `mail_empfaenger` | Liste der Empfänger |
-| `smtp_*`, `absender` | Zugangsdaten des Mailservers |
+| `smtp_*` | Zugangsdaten des Mailservers |
+| `absender` | Absenderadresse – Pflicht, wenn der SMTP-Benutzer keine E-Mail-Adresse ist |
 | `aufbewahrung_tage` | Ältere Berichte löschen, `0` = nie |
+
+### Bewohner
+
+Welche Personen im Bericht erscheinen, wählst du in der Weboberfläche unter
+**Bewohner** aus der Liste deiner `person`-Entitäten. Sind alle angehakt,
+kommen neu angelegte Personen automatisch dazu.
 
 ### Drucker
 

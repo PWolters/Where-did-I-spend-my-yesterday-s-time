@@ -101,6 +101,23 @@ def app_erstellen(d):
         except Exception as e:
             return web.json_response({"ok": False, "meldung": str(e)})
 
+    @routes.get("/api/personen")
+    async def personen(request):
+        try:
+            return web.json_response({"ok": True, "personen": await d.personen_liste(),
+                                      "alle": not d.auswahl})
+        except Exception as e:
+            return web.json_response({"ok": False, "meldung": str(e)})
+
+    @routes.post("/api/personen")
+    async def personen_speichern(request):
+        daten = await request.json()
+        auswahl = daten.get("personen")
+        if not isinstance(auswahl, list):
+            raise web.HTTPBadRequest(text="personen muss eine Liste sein")
+        d.auswahl_speichern(auswahl)
+        return web.json_response({"ok": True})
+
     @routes.get("/api/drucker")
     async def drucker(request):
         try:
