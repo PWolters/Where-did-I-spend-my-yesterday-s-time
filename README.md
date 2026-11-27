@@ -6,6 +6,7 @@ Home-Assistant-Add-on, das jeden Morgen eine Statusseite über den Vortag als PD
 
 | Add-on | Beschreibung |
 |---|---|
+| [Helper Exporter](helper_exporter_addon/) | Exportiert input_number, input_text, input_boolean, input_datetime aus .storage nach YAML |
 | [Statusbericht](statusbericht/) | Aufenthaltsorte der Bewohner als Zeitstrahl, Top-3-Orte mit Dauer – Druck per IPP/CUPS und E-Mail |
 
 ## Installation
