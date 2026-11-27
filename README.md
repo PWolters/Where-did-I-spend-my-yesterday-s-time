@@ -1,2 +1,19 @@
-# Where-did-I-spend-my-yesterday-s-time
-If you don't remember where you have been yesterday and how many time you sp ent where just take a look at your printer's outtray or your 
+# Where did I spend my yesterday's time?
+
+If you don't remember where you have been yesterday and how much time you spent where – just take a look at your printer's output tray.
+
+Home-Assistant-Add-on, das jeden Morgen eine Statusseite über den Vortag als PDF erstellt, ausdruckt und per E-Mail verschickt.
+
+| Add-on | Beschreibung |
+|---|---|
+| [Statusbericht](statusbericht/) | Aufenthaltsorte der Bewohner als Zeitstrahl, Top-3-Orte mit Dauer – Druck per IPP/CUPS und E-Mail |
+
+## Installation
+
+Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories → hinzufügen:
+
+```
+https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time
+```
+
+Danach erscheint **Statusbericht** im Add-on Store. Details zur Konfiguration in [statusbericht/DOCS.md](statusbericht/DOCS.md).

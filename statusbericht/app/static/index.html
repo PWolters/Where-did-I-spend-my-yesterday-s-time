@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Statusbericht</title>
+<style>
+  :root {
+    --bg: #f5f5f5; --karte: #ffffff; --text: #212121; --leise: #757575;
+    --linie: #e0e0e0; --akzent: #03a9f4; --ok: #2e7d32; --fehler: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111111; --karte: #1c1c1c; --text: #e1e1e1; --leise: #9e9e9e;
+            --linie: #333333; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); font-size: 15px; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 22px; font-weight: 500; margin: 8px 0 16px; }
+  h2 { font-size: 16px; font-weight: 500; margin: 0 0 12px; }
+  .karte { background: var(--karte); border-radius: 12px; padding: 16px;
+           margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .zeile { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .info { color: var(--leise); font-size: 13px; line-height: 1.6; }
+  .info b { color: var(--text); font-weight: 500; }
+  button, input[type=date] {
+    font: inherit; border-radius: 8px; padding: 8px 14px; border: 1px solid var(--linie);
+    background: var(--karte); color: var(--text); cursor: pointer; }
+  button.primaer { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  label { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 8px 4px; border-top: 1px solid var(--linie); vertical-align: middle; }
+  td.aktionen { text-align: right; white-space: nowrap; }
+  td.aktionen button { padding: 5px 10px; font-size: 13px; }
+  .meldung { margin-top: 12px; font-size: 14px; min-height: 1em; }
+  .ok { color: var(--ok); } .fehler { color: var(--fehler); }
+  .leer { color: var(--leise); padding: 8px 0; }
+  .klein { font-size: 12px; color: var(--leise); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Statusbericht</h1>
+
+  <section class="karte">
+    <h2>Bericht erstellen</h2>
+    <div class="zeile">
+      <input type="date" id="datum">
+      <label><input type="checkbox" id="mitDruck"> drucken</label>
+      <label><input type="checkbox" id="mitMail"> mailen</label>
+      <button class="primaer" id="erstellen">Erstellen</button>
+    </div>
+    <div class="meldung" id="meldung"></div>
+  </section>
+
+  <section class="karte">
+    <h2>Einstellungen</h2>
+    <div class="info" id="einstellungen">…</div>
+    <div class="zeile" style="margin-top:10px">
+      <button id="pruefen">Drucker prüfen</button>
+    </div>
+    <div class="meldung info" id="druckerInfo"></div>
+  </section>
+
+  <section class="karte">
+    <h2>Archiv</h2>
+    <table id="archiv"></table>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const WOCHENTAGE = ["Sonntag","Montag","Dienstag","Mittwoch","Donnerstag","Freitag","Samstag"];
+
+function datumText(iso) {
+  const [j, m, t] = iso.split("-").map(Number);
+  const d = new Date(j, m - 1, t);
+  return `${WOCHENTAGE[d.getDay()]}, ${String(t).padStart(2,"0")}.${String(m).padStart(2,"0")}.${j}`;
+}
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, c =>
+    ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+
+function meldung(el, text, ok) {
+  el.className = "meldung " + (ok === undefined ? "" : ok ? "ok" : "fehler");
+  el.textContent = text;
+}
+
+async function api(pfad, daten) {
+  const opt = daten === undefined ? {} : {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(daten)
+  };
+  const r = await fetch(pfad, opt);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+async function laden() {
+  const s = await api("api/status");
+  if (!$("datum").value) {
+    $("datum").value = s.gestern;
+    $("mitDruck").checked = !!s.drucken;
+    $("mitMail").checked = !!s.mail;
+  }
+
+  const lauf = s.letzter_lauf
+    ? `<span class="${s.letzter_lauf.ok ? "ok" : "fehler"}">${esc(s.letzter_lauf.zeit)} – ${esc(s.letzter_lauf.meldung)}</span>`
+    : "noch keiner seit dem Start";
+  $("einstellungen").innerHTML =
+    `Täglich um <b>${esc(s.uhrzeit)}</b> Uhr für den Vortag<br>` +
+    `Drucken: <b>${s.drucken ? "ja" : "nein"}</b> (${esc(s.druckmodus)}: ${esc(s.drucker || "–")})<br>` +
+    `E-Mail: <b>${s.mail ? "ja" : "nein"}</b>${s.empfaenger.length ? " an " + esc(s.empfaenger.join(", ")) : ""}<br>` +
+    `Letzter Lauf: ${lauf}`;
+
+  const t = $("archiv");
+  if (!s.berichte.length) {
+    t.innerHTML = `<tr><td class="leer">Noch keine Berichte vorhanden.</td></tr>`;
+    return;
+  }
+  t.innerHTML = s.berichte.map(b => `
+    <tr>
+      <td>${datumText(b.datum)}<div class="klein">erstellt ${esc(b.erstellt)} · ${Math.round(b.groesse/1024)} KB</div></td>
+      <td class="aktionen">
+        <button data-a="ansehen" data-d="${b.datum}" data-f="${esc(b.datei)}">Ansehen</button>
+        <button data-a="drucken" data-d="${b.datum}">Drucken</button>
+        <button data-a="mailen" data-d="${b.datum}">Mailen</button>
+      </td>
+    </tr>`).join("");
+}
+
+$("erstellen").onclick = async () => {
+  const btn = $("erstellen");
+  btn.disabled = true;
+  meldung($("meldung"), "Wird erstellt …");
+  try {
+    const e = await api("api/erstellen", {
+      datum: $("datum").value, drucken: $("mitDruck").checked, mailen: $("mitMail").checked
+    });
+    if (e.fehler.length) {
+      meldung($("meldung"), e.fehler.join(" · "), false);
+    } else {
+      const teile = ["Bericht erstellt"];
+      if (e.gedruckt) teile.push("gedruckt");
+      if (e.gemailt) teile.push("per Mail verschickt");
+      meldung($("meldung"), teile.join(", ") + ".", true);
+    }
+  } catch (err) {
+    meldung($("meldung"), "Fehler: " + err.message, false);
+  }
+  btn.disabled = false;
+  laden();
+};
+
+$("pruefen").onclick = async () => {
+  const el = $("druckerInfo");
+  meldung(el, "Frage Drucker ab …");
+  try {
+    const i = await api("api/drucker");
+    if (!i.ok) { meldung(el, i.meldung, false); return; }
+    el.className = "meldung info";
+    el.innerHTML =
+      `<b>${esc(i.modell)}</b> – ${esc(i.zustand)}` +
+      (i.meldungen.length ? `<br>Meldungen: ${esc(i.meldungen.join(", "))}` : "") +
+      (i.formate.length ? `<br>Formate: ${esc(i.formate.join(", "))}` : "") +
+      `<br><span class="${i.pdf_moeglich ? "ok" : "fehler"}">` +
+      (i.pdf_moeglich ? "PDF-Direktdruck möglich" :
+        "Drucker nimmt kein PDF an – bitte Druckmodus „cups“ verwenden") + `</span>`;
+  } catch (err) {
+    meldung(el, "Fehler: " + err.message, false);
+  }
+};
+
+$("archiv").onclick = async (ev) => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  if (b.dataset.a === "ansehen") {
+    window.open("pdf/" + encodeURIComponent(b.dataset.f), "_blank");
+    return;
+  }
+  b.disabled = true;
+  const alt = b.textContent;
+  b.textContent = "…";
+  try {
+    const e = await api("api/" + b.dataset.a, {datum: b.dataset.d});
+    meldung($("meldung"), `${datumText(b.dataset.d)}: ${e.meldung}`, e.ok);
+  } catch (err) {
+    meldung($("meldung"), "Fehler: " + err.message, false);
+  }
+  b.textContent = alt;
+  b.disabled = false;
+};
+
+laden().catch(err => meldung($("meldung"), "Fehler beim Laden: " + err.message, false));
+</script>
+</body>
+</html>

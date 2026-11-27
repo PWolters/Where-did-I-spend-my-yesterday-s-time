@@ -1,0 +1,41 @@
+configuration:
+  uhrzeit:
+    name: Time
+    description: When the report for the previous day is created (HH:MM).
+  personen:
+    name: Persons
+    description: person entities for the timeline. Empty = all persons.
+  farben:
+    name: Colors
+    description: Custom colors per place (zone name as in HA, color as #RRGGBB).
+  drucken:
+    name: Print
+  druckmodus:
+    name: Print mode
+    description: "ipp = directly to the printer (PDF), cups = via a CUPS server."
+  drucker_uri:
+    name: Printer URI (IPP)
+  cups_server:
+    name: CUPS server
+  cups_drucker:
+    name: CUPS queue name
+  mail:
+    name: Send e-mail
+  mail_empfaenger:
+    name: Recipients
+  smtp_server:
+    name: SMTP server
+  smtp_port:
+    name: SMTP port
+  smtp_verschluesselung:
+    name: Encryption
+  smtp_benutzer:
+    name: SMTP user
+  smtp_passwort:
+    name: SMTP password
+  absender:
+    name: Sender
+  aufbewahrung_tage:
+    name: Retention (days)
+  log_level:
+    name: Log level

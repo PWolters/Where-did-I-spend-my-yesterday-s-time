@@ -1,0 +1,14 @@
+ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.13-alpine3.23
+FROM ${BUILD_FROM}
+
+# CUPS-Client (lp) für den Druckmodus "cups"
+RUN apk add --no-cache cups-client
+
+COPY requirements.txt /tmp/requirements.txt
+RUN pip3 install --no-cache-dir -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
+COPY app /app
+WORKDIR /app
+
+CMD ["python3", "-u", "/app/main.py"]

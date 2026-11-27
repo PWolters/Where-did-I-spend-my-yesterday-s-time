@@ -1,0 +1,48 @@
+configuration:
+  uhrzeit:
+    name: Uhrzeit
+    description: Wann der Bericht für den Vortag erstellt wird (HH:MM).
+  personen:
+    name: Personen
+    description: person-Entitäten für den Zeitstrahl. Leer = alle Personen.
+  farben:
+    name: Farben
+    description: Eigene Farben je Ort (Ortsname wie in HA, Farbe als #RRGGBB).
+  drucken:
+    name: Drucken
+    description: Bericht automatisch ausdrucken.
+  druckmodus:
+    name: Druckmodus
+    description: "ipp = direkt an den Drucker (PDF), cups = über einen CUPS-Server."
+  drucker_uri:
+    name: Drucker-URI (IPP)
+    description: z. B. ipp://192.168.1.50/ipp/print
+  cups_server:
+    name: CUPS-Server
+    description: Host:Port des CUPS-Servers, z. B. 192.168.1.10:631
+  cups_drucker:
+    name: CUPS-Druckername
+    description: Name der Warteschlange im CUPS-Server.
+  mail:
+    name: E-Mail versenden
+    description: Bericht automatisch per E-Mail verschicken.
+  mail_empfaenger:
+    name: Empfänger
+  smtp_server:
+    name: SMTP-Server
+  smtp_port:
+    name: SMTP-Port
+  smtp_verschluesselung:
+    name: Verschlüsselung
+  smtp_benutzer:
+    name: SMTP-Benutzer
+  smtp_passwort:
+    name: SMTP-Passwort
+  absender:
+    name: Absender
+    description: Leer = SMTP-Benutzer.
+  aufbewahrung_tage:
+    name: Aufbewahrung (Tage)
+    description: Ältere Berichte werden gelöscht. 0 = nie löschen.
+  log_level:
+    name: Log-Level
