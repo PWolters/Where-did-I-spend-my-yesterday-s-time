@@ -18,11 +18,34 @@ _LOGGER = logging.getLogger("statusbericht")
 
 ORDNER = os.environ.get("BERICHT_ORDNER", "/share/statusbericht")
 AUSWAHL_DATEI = os.environ.get("AUSWAHL_DATEI", "/data/auswahl.json")
-DATEINAME = re.compile(r"^statusbericht_(\d{4}-\d{2}-\d{2})\.pdf$")
+
+# statusbericht_2026-11-26.pdf  oder  statusbericht_2026-11-01_bis_2026-11-26.pdf
+DATEINAME = re.compile(
+    r"^statusbericht_(\d{4}-\d{2}-\d{2})(?:_bis_(\d{4}-\d{2}-\d{2}))?\.pdf$")
+
+MAX_TAGE = 366
 
 
-def dateiname(tag):
-    return f"statusbericht_{tag.isoformat()}.pdf"
+def dateiname(von, bis=None):
+    if bis is None or bis == von:
+        return f"statusbericht_{von.isoformat()}.pdf"
+    return f"statusbericht_{von.isoformat()}_bis_{bis.isoformat()}.pdf"
+
+
+def zeitraum_aus_dateiname(name):
+    """(von, bis) aus einem Dateinamen, sonst ValueError."""
+    m = DATEINAME.match(name or "")
+    if not m:
+        raise ValueError(f"Ungültiger Berichtsname: {name}")
+    von = date.fromisoformat(m.group(1))
+    bis = date.fromisoformat(m.group(2)) if m.group(2) else von
+    return von, bis
+
+
+def zeitraum_bezeichnung(von, bis):
+    if von == bis:
+        return f"{bericht.WOCHENTAGE[von.weekday()]}, {von.strftime('%d.%m.%Y')}"
+    return bericht.zeitraum_text(von, bis)
 
 
 class Dienst:
@@ -33,7 +56,7 @@ class Dienst:
         self.session = session
         self.tz = ZoneInfo("Europe/Berlin")
         self._sperre = asyncio.Lock()
-        self.letzter_lauf = None          # {"zeit", "tag", "ok", "meldung"}
+        self.letzter_lauf = None          # {"zeit", "zeitraum", "ok", "meldung"}
         self.auswahl = self._auswahl_laden()   # gewählte person-Entitäten, leer = alle
         os.makedirs(ORDNER, exist_ok=True)
 
@@ -87,50 +110,73 @@ class Dienst:
     def gestern(self):
         return self.heute() - timedelta(days=1)
 
-    def pfad(self, tag):
-        return os.path.join(ORDNER, dateiname(tag))
+    def pfad(self, datei):
+        zeitraum_aus_dateiname(datei)          # prüft den Namen
+        return os.path.join(ORDNER, datei)
 
     def berichte(self):
         """Alle vorhandenen Berichte, neueste zuerst."""
         liste = []
         for name in os.listdir(ORDNER):
-            m = DATEINAME.match(name)
-            if m:
-                pfad = os.path.join(ORDNER, name)
-                liste.append({
-                    "datei": name,
-                    "datum": m.group(1),
-                    "groesse": os.path.getsize(pfad),
-                    "erstellt": datetime.fromtimestamp(os.path.getmtime(pfad), self.tz)
-                                        .strftime("%d.%m.%Y %H:%M"),
-                })
-        return sorted(liste, key=lambda x: x["datum"], reverse=True)
+            try:
+                von, bis = zeitraum_aus_dateiname(name)
+            except ValueError:
+                continue
+            pfad = os.path.join(ORDNER, name)
+            liste.append({
+                "datei": name,
+                "von": von.isoformat(),
+                "bis": bis.isoformat(),
+                "bezeichnung": zeitraum_bezeichnung(von, bis),
+                "zeitraum": von != bis,
+                "groesse": os.path.getsize(pfad),
+                "erstellt": datetime.fromtimestamp(os.path.getmtime(pfad), self.tz)
+                                    .strftime("%d.%m.%Y %H:%M"),
+            })
+        return sorted(liste, key=lambda x: (x["bis"], x["von"]), reverse=True)
+
+    def zeitraum_pruefen(self, von, bis):
+        if bis < von:
+            raise ValueError("„Bis“ liegt vor „Von“")
+        if bis >= self.heute():
+            raise ValueError("Der Zeitraum darf höchstens bis gestern gehen")
+        if (bis - von).days + 1 > MAX_TAGE:
+            raise ValueError(f"Höchstens {MAX_TAGE} Tage auf einmal")
 
     # --- Ablauf -----------------------------------------------------------
 
-    async def erstellen(self, tag: date, drucken_an=None, mailen_an=None):
+    async def erstellen(self, von: date, bis: date = None, drucken_an=None, mailen_an=None):
         """
-        Erstellt den Bericht für `tag`. drucken_an/mailen_an:
-        None = laut Konfiguration, True/False = erzwingen.
+        Erstellt den Bericht für einen Tag (bis leer oder gleich von) oder
+        einen Zeitraum. drucken_an/mailen_an: None = laut Konfiguration.
         """
+        bis = bis or von
         if drucken_an is None:
             drucken_an = self.optionen.get("drucken", False)
         if mailen_an is None:
             mailen_an = self.optionen.get("mail", False)
 
         async with self._sperre:
-            ergebnis = {"tag": tag.isoformat(), "datei": dateiname(tag),
+            datei = dateiname(von, bis)
+            ergebnis = {"von": von.isoformat(), "bis": bis.isoformat(),
+                        "zeitraum": zeitraum_bezeichnung(von, bis), "datei": datei,
                         "gedruckt": False, "gemailt": False, "fehler": []}
             try:
-                await self._pdf_erzeugen(tag)
+                self.zeitraum_pruefen(von, bis)
+            except ValueError as e:
+                _LOGGER.warning("Zeitraum ungültig: %s", e)
+                ergebnis["fehler"].append(str(e))
+                return await self._abschluss(ergebnis)
+            try:
+                await self._pdf_erzeugen(von, bis)
             except Exception as e:
-                _LOGGER.exception("Bericht für %s fehlgeschlagen", tag)
+                _LOGGER.exception("Bericht %s fehlgeschlagen", datei)
                 ergebnis["fehler"].append(f"Erstellen: {e}")
                 return await self._abschluss(ergebnis)
 
             if drucken_an:
                 try:
-                    await self.drucken(tag)
+                    await self.drucken(datei)
                     ergebnis["gedruckt"] = True
                 except Exception as e:
                     _LOGGER.error("Drucken fehlgeschlagen: %s", e)
@@ -138,7 +184,7 @@ class Dienst:
 
             if mailen_an:
                 try:
-                    await self.mailen(tag)
+                    await self.mailen(datei)
                     ergebnis["gemailt"] = True
                 except Exception as e:
                     _LOGGER.error("Mailversand fehlgeschlagen: %s", e)
@@ -150,7 +196,7 @@ class Dienst:
         ok = not ergebnis["fehler"]
         self.letzter_lauf = {
             "zeit": datetime.now(self.tz).strftime("%d.%m.%Y %H:%M"),
-            "tag": ergebnis["tag"],
+            "zeitraum": ergebnis["zeitraum"],
             "ok": ok,
             "meldung": "; ".join(ergebnis["fehler"]) if not ok else "erfolgreich",
         }
@@ -158,8 +204,8 @@ class Dienst:
             "statusbericht_fertig" if ok else "statusbericht_fehler", ergebnis)
         return ergebnis
 
-    async def _pdf_erzeugen(self, tag):
-        start, ende = bericht.tagesgrenzen(tag, self.tz)
+    async def _pdf_erzeugen(self, von, bis):
+        start, ende = bericht.zeitraum_grenzen(von, bis, self.tz)
 
         vorhanden = await self.ha.personen()
         personen_ids = [p for p in self.auswahl if p in vorhanden] or vorhanden
@@ -181,31 +227,40 @@ class Dienst:
         alle_orte = {s[2] for p in personen for s in p["segmente"]}
         farben = bericht.farben_zuordnen(alle_orte, eigene)
 
-        pfad = self.pfad(tag)
+        pfad = os.path.join(ORDNER, dateiname(von, bis))
         tmp = pfad + ".tmp"
-        await asyncio.to_thread(bericht.pdf_erzeugen, tmp, tag, self.tz, personen, farben)
+        if von == bis:
+            await asyncio.to_thread(bericht.pdf_erzeugen, tmp, von, self.tz,
+                                    personen, farben)
+        else:
+            await asyncio.to_thread(bericht.pdf_zeitraum_erzeugen, tmp, von, bis,
+                                    self.tz, personen, farben)
         os.replace(tmp, pfad)
         _LOGGER.info("Bericht erstellt: %s", pfad)
         return pfad
 
-    async def drucken(self, tag):
-        pfad = self.pfad(tag)
+    async def drucken(self, datei):
+        pfad = self.pfad(datei)
         if not os.path.exists(pfad):
-            raise FileNotFoundError(f"Bericht {dateiname(tag)} nicht vorhanden")
+            raise FileNotFoundError(f"Bericht {datei} nicht vorhanden")
+        von, bis = zeitraum_aus_dateiname(datei)
         return await drucken.drucken(self.session, self.optionen, pfad,
-                                     f"Statusbericht {tag.strftime('%d.%m.%Y')}")
+                                     f"Statusbericht {zeitraum_bezeichnung(von, bis)}")
 
-    async def mailen(self, tag):
-        pfad = self.pfad(tag)
+    async def mailen(self, datei):
+        pfad = self.pfad(datei)
         if not os.path.exists(pfad):
-            raise FileNotFoundError(f"Bericht {dateiname(tag)} nicht vorhanden")
-        wochentag = bericht.WOCHENTAGE[tag.weekday()]
-        return await mail.senden(
-            self.optionen,
-            f"Statusbericht {tag.strftime('%d.%m.%Y')}",
-            f"Hallo,\n\nanbei der Statusbericht für {wochentag}, den "
-            f"{tag.strftime('%d.%m.%Y')}.\n\n– Home Assistant",
-            pfad)
+            raise FileNotFoundError(f"Bericht {datei} nicht vorhanden")
+        von, bis = zeitraum_aus_dateiname(datei)
+        if von == bis:
+            betreff = f"Statusbericht {von.strftime('%d.%m.%Y')}"
+            text = (f"Hallo,\n\nanbei der Statusbericht für "
+                    f"{zeitraum_bezeichnung(von, bis)}.\n\n– Home Assistant")
+        else:
+            betreff = f"Statusbericht {bericht.zeitraum_text(von, bis)}"
+            text = (f"Hallo,\n\nanbei der Statusbericht für den Zeitraum "
+                    f"{bericht.zeitraum_text(von, bis)}.\n\n– Home Assistant")
+        return await mail.senden(self.optionen, betreff, text, pfad)
 
     async def drucker_pruefen(self):
         return await drucken.drucker_info(self.session, self.optionen)
@@ -217,7 +272,7 @@ class Dienst:
         grenze = (self.heute() - timedelta(days=tage)).isoformat()
         geloescht = 0
         for b in self.berichte():
-            if b["datum"] < grenze:
+            if b["bis"] < grenze:
                 os.remove(os.path.join(ORDNER, b["datei"]))
                 geloescht += 1
         if geloescht:

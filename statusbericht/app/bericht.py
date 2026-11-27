@@ -318,3 +318,210 @@ def pdf_erzeugen(pfad, tag, tz, personen, farben, erstellt=None):
                  f"Erstellt am {erstellt.strftime('%d.%m.%Y um %H:%M')} Uhr · Home Assistant")
     c.showPage()
     c.save()
+
+
+# --------------------------------------------------------------------------
+# Zeitraum-Bericht (mehrere Tage)
+# --------------------------------------------------------------------------
+
+WOCHENTAGE_KURZ = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+
+def zeitraum_grenzen(von, bis, tz):
+    """Beginn von `von` bis Ende von `bis` in UTC."""
+    start, _ = tagesgrenzen(von, tz)
+    _, ende = tagesgrenzen(bis, tz)
+    return start, ende
+
+
+def segmente_schneiden(segmente, start, ende):
+    """Nur den Teil der Abschnitte zwischen start und ende."""
+    ergebnis = []
+    for von, bis, name in segmente:
+        a, b = max(von, start), min(bis, ende)
+        if b > a:
+            ergebnis.append((a, b, name))
+    return ergebnis
+
+
+def zeitraum_text(von, bis):
+    tage = (bis - von).days + 1
+    if von.year == bis.year:
+        return f"{von.strftime('%d.%m.')} – {bis.strftime('%d.%m.%Y')} ({tage} Tage)"
+    return f"{von.strftime('%d.%m.%Y')} – {bis.strftime('%d.%m.%Y')} ({tage} Tage)"
+
+
+def pdf_zeitraum_erzeugen(pfad, von, bis, tz, personen, farben, erstellt=None, top_anzahl=5):
+    """
+    personen: [{"name": "Peter", "segmente": [...]}, ...]  – Abschnitte über den
+              ganzen Zeitraum (werden hier je Tag zugeschnitten)
+    """
+    erstellt = erstellt or datetime.now(tz)
+    tage = [von + timedelta(days=i) for i in range((bis - von).days + 1)]
+
+    breite, hoehe = A4
+    rand = 18 * mm
+    c = canvas.Canvas(pfad, pagesize=A4)
+    c.setTitle(f"Statusbericht {von.isoformat()} bis {bis.isoformat()}")
+    c.setAuthor("Home Assistant")
+
+    labelbreite = 24 * mm
+    x0 = rand + labelbreite
+    x1 = breite - rand
+    balkenbreite = x1 - x0
+    zeilenhoehe = 5 * mm
+    zeilenabstand = 6.6 * mm
+    unten_grenze = rand + 8 * mm
+    seite = [1]
+
+    def fuss():
+        c.setFont("Helvetica", 7.5)
+        c.setFillColor(colors.HexColor("#757575"))
+        c.drawString(rand, rand - 6 * mm,
+                     f"Erstellt am {erstellt.strftime('%d.%m.%Y um %H:%M')} Uhr · Home Assistant")
+        c.drawRightString(breite - rand, rand - 6 * mm, f"Seite {seite[0]}")
+
+    def neue_seite():
+        fuss()
+        c.showPage()
+        seite[0] += 1
+        return hoehe - rand
+
+    def kopf(y):
+        c.setFont("Helvetica-Bold", 20)
+        c.setFillColor(colors.black)
+        c.drawString(rand, y - 6 * mm, "Statusbericht")
+        c.setFont("Helvetica", 12)
+        c.drawRightString(breite - rand, y - 6 * mm, zeitraum_text(von, bis))
+        y -= 10 * mm
+        c.setStrokeColor(colors.HexColor("#424242"))
+        c.setLineWidth(0.8)
+        c.line(rand, y, breite - rand, y)
+        return y
+
+    def stundenskala(y):
+        c.setFont("Helvetica", 7.5)
+        c.setFillColor(colors.HexColor("#616161"))
+        for h in range(0, 25, 3):
+            c.drawCentredString(x0 + balkenbreite * h / 24, y, f"{h:02d}")
+        return y - 2.5 * mm
+
+    def legende(y):
+        benutzt = []
+        for person in personen:
+            for _, _, name in person["segmente"]:
+                if name not in benutzt:
+                    benutzt.append(name)
+        lx = rand
+        c.setFont("Helvetica", 8.5)
+        for name in benutzt:
+            w = 4 * mm + c.stringWidth(name, "Helvetica", 8.5) + 6 * mm
+            if lx + w > x1:
+                lx = rand
+                y -= 5 * mm
+            c.setFillColor(colors.HexColor(farben.get(name, "#607d8b")))
+            c.rect(lx, y - 1, 3 * mm, 3 * mm, stroke=0, fill=1)
+            c.setFillColor(colors.black)
+            c.drawString(lx + 4 * mm, y, name)
+            lx += w
+        return y
+
+    def tageszeile(y, tag, segmente):
+        """Zeichnet einen Tagesbalken mit Oberkante y, gibt neue Oberkante zurück."""
+        t_start, t_ende = tagesgrenzen(tag, tz)
+        laenge = (t_ende - t_start).total_seconds()
+        unten = y - zeilenhoehe
+        wochenende = tag.weekday() >= 5
+        c.setFont("Helvetica-Bold" if wochenende else "Helvetica", 8.5)
+        c.setFillColor(colors.black)
+        c.drawString(rand, unten + 1.4 * mm,
+                     f"{WOCHENTAGE_KURZ[tag.weekday()]} {tag.strftime('%d.%m.')}")
+        for a, b, name in segmente_schneiden(segmente, t_start, t_ende):
+            xa = x0 + balkenbreite * (a - t_start).total_seconds() / laenge
+            xb = x0 + balkenbreite * (b - t_start).total_seconds() / laenge
+            c.setFillColor(colors.HexColor(farben.get(name, "#607d8b")))
+            c.rect(xa, unten, xb - xa, zeilenhoehe, stroke=0, fill=1)
+        c.setStrokeColor(colors.HexColor("#bdbdbd"))
+        c.setLineWidth(0.3)
+        for h in range(3, 24, 3):
+            x = x0 + balkenbreite * h / 24
+            c.line(x, unten - 0.6 * mm, x, unten)
+        c.setStrokeColor(colors.HexColor("#424242"))
+        c.setLineWidth(0.4)
+        c.rect(x0, unten, balkenbreite, zeilenhoehe, stroke=1, fill=0)
+        return y - zeilenabstand
+
+    y = kopf(hoehe - rand)
+    y -= 8 * mm
+    y = legende(y)
+
+    gesamt_start, gesamt_ende = zeitraum_grenzen(von, bis, tz)
+    person_auf_seite = [False]       # steht auf der aktuellen Seite schon eine Person?
+    for person in personen:
+        segmente = segmente_schneiden(person["segmente"], gesamt_start, gesamt_ende)
+
+        # Block möglichst nicht trennen: passt er nicht mehr, aber auf eine
+        # leere Seite, beginnt er auf einer neuen Seite. Sonst mindestens
+        # Überschrift und ein paar Zeilen zusammenhalten.
+        top_zeilen = max(len(top_orte(segmente, anzahl=top_anzahl)), 1)
+        block = (12 * mm + 6 * mm + 2.5 * mm + len(tage) * zeilenabstand
+                 + 9 * mm + top_zeilen * 5.5 * mm)
+        seitenhoehe = hoehe - rand - unten_grenze
+        if y - block < unten_grenze and block <= seitenhoehe and person_auf_seite[0]:
+            y = neue_seite()
+            person_auf_seite[0] = False
+        elif y - 12 * mm - 4 * zeilenabstand < unten_grenze:
+            y = neue_seite()
+            person_auf_seite[0] = False
+        y -= 12 * mm
+        c.setFont("Helvetica-Bold", 13)
+        c.setFillColor(colors.black)
+        c.drawString(rand, y, person["name"])
+        y -= 6 * mm
+        y = stundenskala(y)
+
+        for tag in tage:
+            if y - zeilenhoehe < unten_grenze:
+                y = neue_seite() - 4 * mm
+                c.setFont("Helvetica-Bold", 10)
+                c.setFillColor(colors.black)
+                c.drawString(rand, y, f"{person['name']} (Fortsetzung)")
+                y -= 5 * mm
+                y = stundenskala(y)
+            y = tageszeile(y, tag, segmente)
+
+        # Längste Aufenthalte im Zeitraum
+        top = top_orte(segmente, anzahl=top_anzahl)
+        benoetigt = 9 * mm + max(len(top), 1) * 5.5 * mm
+        titel = "Längste Aufenthalte im Zeitraum"
+        if y - benoetigt < unten_grenze:
+            y = neue_seite()
+            titel = f"{person['name']} – {titel}"
+        y -= 4 * mm
+        c.setFont("Helvetica-Bold", 10.5)
+        c.setFillColor(colors.black)
+        c.drawString(rand, y, titel)
+        c.setFont("Helvetica", 8.5)
+        c.setFillColor(colors.HexColor("#616161"))
+        c.drawRightString(rand + 125 * mm, y, "Ø pro Tag")
+        y -= 5.5 * mm
+        if not top:
+            c.setFont("Helvetica-Oblique", 10)
+            c.setFillColor(colors.black)
+            c.drawString(rand + 6 * mm, y, "keine Ortsdaten")
+            y -= 5.5 * mm
+        for i, (name, sek) in enumerate(top, start=1):
+            c.setFillColor(colors.HexColor(farben.get(name, "#607d8b")))
+            c.rect(rand + 6 * mm, y - 0.5, 3 * mm, 3 * mm, stroke=0, fill=1)
+            c.setFillColor(colors.black)
+            c.setFont("Helvetica", 10)
+            c.drawString(rand + 11 * mm, y, f"{i}.  {name}")
+            c.drawRightString(rand + 95 * mm, y, dauer_text(sek))
+            c.setFillColor(colors.HexColor("#616161"))
+            c.drawRightString(rand + 125 * mm, y, dauer_text(sek / len(tage)))
+            y -= 5.5 * mm
+        person_auf_seite[0] = True
+
+    fuss()
+    c.showPage()
+    c.save()

@@ -13,6 +13,24 @@ und verschickt sie auf Wunsch per E-Mail.
 Die Namen kommen aus den Anzeigenamen der `person`-Entitäten, die Orte aus
 den Namen eurer Zonen.
 
+## Zeiträume
+
+In der Weboberfläche lassen sich mit **Von** und **Bis** auch mehrere Tage
+auswerten (Schnellauswahl: Gestern, Letzte 7 Tage, Letzte 30 Tage, Vormonat;
+höchstens 366 Tage, spätestens bis gestern). Der Zeitraum-Bericht zeigt je
+Person eine Zeile pro Tag (Wochenenden fett) und darunter die längsten
+Aufenthalte im ganzen Zeitraum mit Gesamtdauer und Durchschnitt pro Tag.
+
+**Wichtig:** Home Assistant hebt den Verlauf standardmäßig nur 10 Tage auf
+(`recorder: purge_keep_days`). Für ältere Tage gibt es keine Daten – sie
+erscheinen als „Unbekannt“. Wer längere Zeiträume auswerten möchte, erhöht
+den Wert in der `configuration.yaml`, z. B.:
+
+```yaml
+recorder:
+  purge_keep_days: 90
+```
+
 ## Konfiguration
 
 | Option | Bedeutung |
@@ -45,7 +63,8 @@ Falls nicht, einen CUPS-Server verwenden (Modus `cups`).
 ## Ablage
 
 Die Berichte liegen unter `/share/statusbericht/` (über die Samba-Freigabe
-`share` erreichbar) als `statusbericht_JJJJ-MM-TT.pdf`.
+`share` erreichbar) als `statusbericht_JJJJ-MM-TT.pdf` bzw. für Zeiträume als
+`statusbericht_JJJJ-MM-TT_bis_JJJJ-MM-TT.pdf`.
 
 ## Weboberfläche
 
@@ -64,6 +83,9 @@ data:
   input:
     aktion: erstellen        # erstellen | drucken | mailen
     datum: "2026-11-26"      # optional, Standard = gestern
+    # oder ein Zeitraum statt datum:
+    # von: "2026-11-01"
+    # bis: "2026-11-30"
     drucken: true            # optional, nur bei "erstellen"
     mailen: false            # optional, nur bei "erstellen"
 ```
@@ -72,7 +94,7 @@ data:
 
 Nach jedem Lauf löst das Add-on in Home Assistant ein Event aus:
 
-- `statusbericht_fertig` – mit `tag`, `datei`, `gedruckt`, `gemailt`
+- `statusbericht_fertig` – mit `von`, `bis`, `zeitraum`, `datei`, `gedruckt`, `gemailt`
 - `statusbericht_fehler` – zusätzlich mit `fehler` (Liste)
 
 Beispiel für eine Benachrichtigung bei Fehlern:

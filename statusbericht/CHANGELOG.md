@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0
+- Zeiträume auswerten: Von/Bis-Felder mit Schnellauswahl (Gestern, 7 Tage, 30 Tage, Vormonat)
+- Neuer Zeitraum-Bericht: je Person eine Zeile pro Tag, längste Aufenthalte mit Gesamtdauer und Ø pro Tag
+- Automationen: `von`/`bis` bei `hassio.addon_stdin`, Events enthalten `von`, `bis`, `zeitraum`
+
 ## 1.2.0
 - Neue Option „Mindestaufenthalt (Minuten)“: kurze Stationen werden ausgeblendet und ihre Zeit dem umschließenden Ort (sonst dem vorherigen) zugeschlagen – im Zeitstrahl und in den Top 3
 

@@ -53,6 +53,7 @@ def app_erstellen(d):
             "berichte": d.berichte(),
             "letzter_lauf": d.letzter_lauf,
             "gestern": d.gestern().isoformat(),
+            "max_tage": dienst_modul.MAX_TAGE,
             "uhrzeit": o.get("uhrzeit"),
             "mindestdauer": o.get("mindestdauer_minuten") or 0,
             "drucken": o.get("drucken"),
@@ -78,26 +79,33 @@ def app_erstellen(d):
     @routes.post("/api/erstellen")
     async def erstellen(request):
         daten = await request.json()
-        tag = _tag_aus(daten.get("datum"))
-        ergebnis = await d.erstellen(tag,
+        von = _tag_aus(daten.get("von") or daten.get("datum"))
+        bis = _tag_aus(daten.get("bis")) if daten.get("bis") else von
+        ergebnis = await d.erstellen(von, bis,
                                      drucken_an=bool(daten.get("drucken")),
                                      mailen_an=bool(daten.get("mailen")))
         return web.json_response(ergebnis)
 
+    def _datei_aus(daten):
+        datei = daten.get("datei")
+        if not dienst_modul.DATEINAME.match(datei or ""):
+            raise web.HTTPBadRequest(text="Ungültiger Berichtsname")
+        return datei
+
     @routes.post("/api/drucken")
     async def drucken(request):
-        tag = _tag_aus((await request.json()).get("datum"))
+        datei = _datei_aus(await request.json())
         try:
-            job = await d.drucken(tag)
+            job = await d.drucken(datei)
             return web.json_response({"ok": True, "meldung": f"Druckauftrag {job} gesendet"})
         except Exception as e:
             return web.json_response({"ok": False, "meldung": str(e)})
 
     @routes.post("/api/mailen")
     async def mailen(request):
-        tag = _tag_aus((await request.json()).get("datum"))
+        datei = _datei_aus(await request.json())
         try:
-            an = await d.mailen(tag)
+            an = await d.mailen(datei)
             return web.json_response({"ok": True, "meldung": f"Verschickt an {an}"})
         except Exception as e:
             return web.json_response({"ok": False, "meldung": str(e)})

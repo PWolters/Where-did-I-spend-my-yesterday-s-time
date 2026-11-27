@@ -13,6 +13,7 @@ from datetime import date
 import aiohttp
 from aiohttp import web
 
+import dienst
 from dienst import Dienst
 from ha import HomeAssistant
 from web import app_erstellen
@@ -31,11 +32,24 @@ def optionen_laden():
 
 # --------------------------------------------------------------------------
 # Befehle über hassio.addon_stdin
-#   input: "erstellen"
-#   input: {"aktion": "erstellen", "datum": "2026-11-26", "drucken": false, "mailen": true}
+#   input: "erstellen"                                   (Bericht für gestern)
+#   input: {"aktion": "erstellen", "datum": "2026-11-26", "drucken": false}
+#   input: {"aktion": "erstellen", "von": "2026-11-01", "bis": "2026-11-26", "mailen": true}
 #   input: {"aktion": "drucken", "datum": "2026-11-26"}
-#   input: {"aktion": "mailen"}
+#   input: {"aktion": "mailen", "von": "2026-11-01", "bis": "2026-11-26"}
 # --------------------------------------------------------------------------
+
+def _zeitraum(d, befehl):
+    """(von, bis) aus datum oder von/bis, Standard = gestern."""
+    if befehl.get("von"):
+        von = date.fromisoformat(befehl["von"])
+        bis = date.fromisoformat(befehl["bis"]) if befehl.get("bis") else von
+    elif befehl.get("datum"):
+        von = bis = date.fromisoformat(befehl["datum"])
+    else:
+        von = bis = d.gestern()
+    return von, bis
+
 
 async def befehl_ausfuehren(d, befehl):
     if isinstance(befehl, str):
@@ -44,16 +58,16 @@ async def befehl_ausfuehren(d, befehl):
         _LOGGER.warning("Unbekannter Befehl: %r", befehl)
         return
     aktion = str(befehl.get("aktion", "erstellen")).lower()
-    tag = date.fromisoformat(befehl["datum"]) if befehl.get("datum") else d.gestern()
-    _LOGGER.info("Befehl: %s für %s", aktion, tag)
 
     try:
+        von, bis = _zeitraum(d, befehl)
+        _LOGGER.info("Befehl: %s für %s bis %s", aktion, von, bis)
         if aktion == "erstellen":
-            await d.erstellen(tag, befehl.get("drucken"), befehl.get("mailen"))
+            await d.erstellen(von, bis, befehl.get("drucken"), befehl.get("mailen"))
         elif aktion == "drucken":
-            await d.drucken(tag)
+            await d.drucken(dienst.dateiname(von, bis))
         elif aktion == "mailen":
-            await d.mailen(tag)
+            await d.mailen(dienst.dateiname(von, bis))
         else:
             _LOGGER.warning("Unbekannte Aktion: %s", aktion)
     except Exception as e:
