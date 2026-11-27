@@ -14,13 +14,39 @@ _LOGGER = logging.getLogger("statusbericht.ha")
 # HA_URL / SUPERVISOR_TOKEN lassen sich zum Testen überschreiben.
 HA_URL = os.environ.get("HA_URL", "http://supervisor/core/api")
 
+# s6-overlay entfernt die Umgebungsvariablen des Containers vor dem Start
+# des Programms und legt sie stattdessen als Dateien hier ab.
+S6_UMGEBUNG = "/run/s6/container_environment"
+
+
+def supervisor_token():
+    """Token aus der Umgebung oder aus der s6-Containerumgebung lesen."""
+    for name in ("SUPERVISOR_TOKEN", "HASSIO_TOKEN"):
+        wert = os.environ.get(name)
+        if wert:
+            return wert.strip()
+        try:
+            with open(os.path.join(S6_UMGEBUNG, name), encoding="utf-8") as f:
+                wert = f.read().strip()
+            if wert:
+                return wert
+        except OSError:
+            pass
+    return ""
+
 
 class HomeAssistant:
 
     def __init__(self, session: aiohttp.ClientSession):
         self._session = session
+        token = supervisor_token()
+        if not token:
+            _LOGGER.error("Kein Supervisor-Token gefunden – Zugriff auf Home Assistant "
+                          "nicht möglich (homeassistant_api in config.yaml aktiv?)")
+        else:
+            _LOGGER.debug("Supervisor-Token gefunden (%d Zeichen)", len(token))
         self._headers = {
-            "Authorization": f"Bearer {os.environ.get('SUPERVISOR_TOKEN', '')}",
+            "Authorization": f"Bearer {token}",
             "Content-Type": "application/json",
         }
 

@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Behoben: „HTTP 401 Unauthorized“ beim Zugriff auf Home Assistant – das Supervisor-Token wird jetzt auch aus der s6-Containerumgebung gelesen
+
 ## 1.1.0
 - Bewohner werden jetzt in der Weboberfläche aus den vorhandenen Personen ausgewählt (Option `personen` entfällt)
 - Feld „Absender“ akzeptiert leere Eingabe beim Speichern; klare Fehlermeldung, wenn keine gültige Absenderadresse vorhanden ist

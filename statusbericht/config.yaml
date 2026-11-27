@@ -1,5 +1,5 @@
 name: Statusbericht
-version: "1.1.0"
+version: "1.1.1"
 slug: statusbericht
 description: Tägliche Statusseite des Vortags als PDF – druckt sie aus und verschickt sie per E-Mail
 url: https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time/tree/main/statusbericht

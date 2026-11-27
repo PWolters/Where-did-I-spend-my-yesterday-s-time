@@ -1,6 +1,9 @@
 ARG BUILD_FROM=ghcr.io/home-assistant/base-python:3.13-alpine3.23
 FROM ${BUILD_FROM}
 
+# Umgebungsvariablen (u. a. SUPERVISOR_TOKEN) an das Programm weiterreichen
+ENV S6_KEEP_ENV=1
+
 # CUPS-Client (lp) für den Druckmodus "cups"
 RUN apk add --no-cache cups-client
 
