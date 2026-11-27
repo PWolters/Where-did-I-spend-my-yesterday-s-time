@@ -37,11 +37,15 @@ def optionen_laden():
 #   input: {"aktion": "erstellen", "von": "2026-11-01", "bis": "2026-11-26", "mailen": true}
 #   input: {"aktion": "drucken", "datum": "2026-11-26"}
 #   input: {"aktion": "mailen", "von": "2026-11-01", "bis": "2026-11-26"}
+#   input: {"aktion": "erstellen", "zeitraum": "vormonat", "drucken": true}
+#          zeitraum: gestern | letzte_7_tage | letzte_30_tage | vorwoche | vormonat
 # --------------------------------------------------------------------------
 
 def _zeitraum(d, befehl):
-    """(von, bis) aus datum oder von/bis, Standard = gestern."""
-    if befehl.get("von"):
+    """(von, bis) aus zeitraum, datum oder von/bis, Standard = gestern."""
+    if befehl.get("zeitraum"):
+        von, bis = d.zeitraum_relativ(str(befehl["zeitraum"]).lower())
+    elif befehl.get("von"):
         von = date.fromisoformat(befehl["von"])
         bis = date.fromisoformat(befehl["bis"]) if befehl.get("bis") else von
     elif befehl.get("datum"):

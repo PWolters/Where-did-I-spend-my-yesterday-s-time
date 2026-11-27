@@ -5,6 +5,7 @@ Weboberfläche (über HA-Ingress in der Seitenleiste).
 import ipaddress
 import logging
 import os
+import uuid
 from datetime import date
 
 from aiohttp import web
@@ -126,6 +127,46 @@ def app_erstellen(d):
             raise web.HTTPBadRequest(text="personen muss eine Liste sein")
         d.auswahl_speichern(auswahl)
         return web.json_response({"ok": True})
+
+    @routes.get("/api/zeitraeume")
+    async def zeitraeume(request):
+        return web.json_response({
+            k: {"name": n, "von": v.isoformat(), "bis": b.isoformat()}
+            for k, n in dienst_modul.RELATIVE_ZEITRAEUME.items()
+            for v, b in [d.zeitraum_relativ(k)]
+        })
+
+    @routes.post("/api/automation")
+    async def automation(request):
+        daten = await request.json()
+        try:
+            automation_id = "statusbericht_" + uuid.uuid4().hex[:12]
+            konfiguration = dienst_modul.automation_bauen(
+                slug=await d.ha.addon_slug(),
+                automation_id=automation_id,
+                name=str(daten.get("name") or ""),
+                zeitraum=daten.get("zeitraum"),
+                rhythmus=daten.get("rhythmus"),
+                uhrzeit=daten.get("uhrzeit"),
+                wochentag=daten.get("wochentag", 0),
+                monatstag=daten.get("monatstag", 1),
+                drucken_an=bool(daten.get("drucken")),
+                mailen_an=bool(daten.get("mailen")),
+            )
+        except (ValueError, TypeError) as e:
+            return web.json_response({"ok": False, "meldung": str(e)})
+        try:
+            await d.ha.automation_speichern(automation_id, konfiguration)
+        except Exception as e:
+            _LOGGER.error("Automation konnte nicht angelegt werden: %s", e)
+            return web.json_response({"ok": False,
+                                      "meldung": f"Home Assistant lehnt ab: {e}"})
+        return web.json_response({
+            "ok": True,
+            "id": automation_id,
+            "name": konfiguration["alias"],
+            "beschreibung": konfiguration["description"],
+        })
 
     @routes.get("/api/drucker")
     async def drucker(request):

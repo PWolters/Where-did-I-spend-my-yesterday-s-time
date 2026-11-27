@@ -25,6 +25,15 @@ DATEINAME = re.compile(
 
 MAX_TAGE = 366
 
+# Relative Zeiträume für Automationen (werden beim Ausführen berechnet)
+RELATIVE_ZEITRAEUME = {
+    "gestern": "Gestern",
+    "letzte_7_tage": "Letzte 7 Tage",
+    "letzte_30_tage": "Letzte 30 Tage",
+    "vorwoche": "Vorwoche (Mo–So)",
+    "vormonat": "Vormonat",
+}
+
 
 def dateiname(von, bis=None):
     if bis is None or bis == von:
@@ -109,6 +118,24 @@ class Dienst:
 
     def gestern(self):
         return self.heute() - timedelta(days=1)
+
+    def zeitraum_relativ(self, name):
+        """(von, bis) für einen relativen Zeitraum, bezogen auf heute."""
+        heute = self.heute()
+        gestern = heute - timedelta(days=1)
+        if name == "gestern":
+            return gestern, gestern
+        if name == "letzte_7_tage":
+            return heute - timedelta(days=7), gestern
+        if name == "letzte_30_tage":
+            return heute - timedelta(days=30), gestern
+        if name == "vorwoche":
+            montag = heute - timedelta(days=heute.weekday() + 7)
+            return montag, montag + timedelta(days=6)
+        if name == "vormonat":
+            letzter = heute.replace(day=1) - timedelta(days=1)
+            return letzter.replace(day=1), letzter
+        raise ValueError(f"Unbekannter Zeitraum: {name}")
 
     def pfad(self, datei):
         zeitraum_aus_dateiname(datei)          # prüft den Namen
@@ -299,3 +326,65 @@ class Dienst:
             except Exception:
                 _LOGGER.exception("Fehler im Zeitplan")
             await asyncio.sleep(61)
+
+
+# --------------------------------------------------------------------------
+# Automation erstellen
+# --------------------------------------------------------------------------
+
+WOCHENTAGE_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+RHYTHMEN = {"taeglich": "täglich", "woechentlich": "wöchentlich", "monatlich": "monatlich"}
+
+
+def automation_bauen(slug, automation_id, name, zeitraum, rhythmus, uhrzeit,
+                     wochentag=0, monatstag=1, drucken_an=True, mailen_an=False):
+    """Baut die Konfiguration einer HA-Automation, die den Bericht erstellt."""
+    if zeitraum not in RELATIVE_ZEITRAEUME:
+        raise ValueError(f"Unbekannter Zeitraum: {zeitraum}")
+    if rhythmus not in RHYTHMEN:
+        raise ValueError(f"Unbekannter Rhythmus: {rhythmus}")
+    if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", uhrzeit or ""):
+        raise ValueError("Uhrzeit bitte als HH:MM")
+    if not (drucken_an or mailen_an):
+        raise ValueError("Bitte „drucken“ und/oder „mailen“ auswählen")
+
+    bedingungen = []
+    if rhythmus == "woechentlich":
+        wochentag = int(wochentag)
+        if not 0 <= wochentag <= 6:
+            raise ValueError("Ungültiger Wochentag")
+        bedingungen.append({"condition": "time", "weekday": [WOCHENTAGE_KEYS[wochentag]]})
+        wann = f"jeden {bericht.WOCHENTAGE[wochentag]}"
+    elif rhythmus == "monatlich":
+        monatstag = int(monatstag)
+        if not 1 <= monatstag <= 28:
+            raise ValueError("Monatstag bitte zwischen 1 und 28")
+        bedingungen.append({"condition": "template",
+                            "value_template": f"{{{{ now().day == {monatstag} }}}}"})
+        wann = f"am {monatstag}. jedes Monats"
+    else:
+        wann = "täglich"
+
+    aktionen = [w for w, an in (("drucken", drucken_an), ("mailen", mailen_an)) if an]
+    beschreibung = (f"Erstellt vom Add-on Statusbericht: {wann} um {uhrzeit} Uhr – "
+                    f"{RELATIVE_ZEITRAEUME[zeitraum]}, {' und '.join(aktionen)}.")
+    return {
+        "id": automation_id,
+        "alias": name.strip() or f"Statusbericht {RELATIVE_ZEITRAEUME[zeitraum]}",
+        "description": beschreibung,
+        "triggers": [{"trigger": "time", "at": f"{uhrzeit}:00"}],
+        "conditions": bedingungen,
+        "actions": [{
+            "action": "hassio.addon_stdin",
+            "data": {
+                "addon": slug,
+                "input": {
+                    "aktion": "erstellen",
+                    "zeitraum": zeitraum,
+                    "drucken": bool(drucken_an),
+                    "mailen": bool(mailen_an),
+                },
+            },
+        }],
+        "mode": "single",
+    }

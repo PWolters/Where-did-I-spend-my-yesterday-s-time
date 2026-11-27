@@ -14,6 +14,7 @@
             --linie: #333333; }
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
          background: var(--bg); color: var(--text); font-size: 15px; }
   main { max-width: 900px; margin: 0 auto; padding: 16px; }
@@ -39,6 +40,15 @@
   .leer { color: var(--leise); padding: 8px 0; }
   .klein { font-size: 12px; color: var(--leise); }
   .schnell { margin: 10px 0; }
+  .formular { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+              gap: 10px; margin-top: 12px; }
+  .formular label { flex-direction: column; align-items: stretch; gap: 4px;
+                    font-size: 13px; color: var(--leise); }
+  .formular .breit { grid-column: 1 / -1; }
+  .formular select, .formular input[type=time], .formular input[type=text] {
+    font: inherit; font-size: 15px; color: var(--text); background: var(--karte);
+    border: 1px solid var(--linie); border-radius: 8px; padding: 8px 10px; }
+  .meldung a { color: var(--akzent); }
   .schnell button { padding: 4px 10px; font-size: 13px; border-radius: 14px; }
   .personen { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
   .personen label { font-size: 15px; }
@@ -67,6 +77,46 @@
       <button class="primaer" id="erstellen">Erstellen</button>
     </div>
     <div class="meldung" id="meldung"></div>
+  </section>
+
+  <section class="karte">
+    <h2>Automation erstellen</h2>
+    <div class="info">Legt in Home Assistant eine Automation an, die den Bericht regelmäßig erstellt.</div>
+    <div class="formular">
+      <label>Zeitraum
+        <select id="aZeitraum"></select>
+      </label>
+      <label>Wann
+        <select id="aRhythmus">
+          <option value="taeglich">täglich</option>
+          <option value="woechentlich">wöchentlich</option>
+          <option value="monatlich">monatlich</option>
+        </select>
+      </label>
+      <label id="aWochentagFeld" hidden>Wochentag
+        <select id="aWochentag">
+          <option value="0">Montag</option><option value="1">Dienstag</option>
+          <option value="2">Mittwoch</option><option value="3">Donnerstag</option>
+          <option value="4">Freitag</option><option value="5">Samstag</option>
+          <option value="6">Sonntag</option>
+        </select>
+      </label>
+      <label id="aMonatstagFeld" hidden>Am
+        <select id="aMonatstag"></select>
+      </label>
+      <label>Uhrzeit
+        <input type="time" id="aUhrzeit" value="06:00">
+      </label>
+      <label class="breit">Name
+        <input type="text" id="aName" placeholder="z. B. Statusbericht Vorwoche">
+      </label>
+    </div>
+    <div class="zeile" style="margin-top:10px">
+      <label><input type="checkbox" id="aDrucken" checked> drucken</label>
+      <label><input type="checkbox" id="aMailen"> mailen</label>
+      <button class="primaer" id="aErstellen">Automation erstellen</button>
+    </div>
+    <div class="meldung" id="aMeldung"></div>
   </section>
 
   <section class="karte">
@@ -217,6 +267,65 @@ $("bis").onchange = () => {
   if ($("von").value && $("bis").value < $("von").value) $("von").value = $("bis").value;
 };
 
+// --- Automation ---------------------------------------------------------
+const VORSCHLAG = {gestern: "taeglich", letzte_7_tage: "woechentlich", vorwoche: "woechentlich",
+                   letzte_30_tage: "monatlich", vormonat: "monatlich"};
+
+function rhythmusFelder() {
+  const r = $("aRhythmus").value;
+  $("aWochentagFeld").hidden = r !== "woechentlich";
+  $("aMonatstagFeld").hidden = r !== "monatlich";
+}
+
+async function automationVorbereiten() {
+  for (let t = 1; t <= 28; t++) {
+    $("aMonatstag").insertAdjacentHTML("beforeend", `<option value="${t}">${t}. des Monats</option>`);
+  }
+  try {
+    const z = await api("api/zeitraeume");
+    $("aZeitraum").innerHTML = Object.entries(z).map(([k, v]) =>
+      `<option value="${k}">${esc(v.name)}</option>`).join("");
+  } catch (err) {
+    meldung($("aMeldung"), "Fehler: " + err.message, false);
+  }
+  rhythmusFelder();
+}
+
+$("aZeitraum").onchange = () => {
+  $("aRhythmus").value = VORSCHLAG[$("aZeitraum").value] || "taeglich";
+  rhythmusFelder();
+};
+$("aRhythmus").onchange = rhythmusFelder;
+
+$("aErstellen").onclick = async () => {
+  const btn = $("aErstellen");
+  btn.disabled = true;
+  meldung($("aMeldung"), "Wird angelegt …");
+  try {
+    const e = await api("api/automation", {
+      name: $("aName").value,
+      zeitraum: $("aZeitraum").value,
+      rhythmus: $("aRhythmus").value,
+      wochentag: Number($("aWochentag").value),
+      monatstag: Number($("aMonatstag").value),
+      uhrzeit: $("aUhrzeit").value,
+      drucken: $("aDrucken").checked,
+      mailen: $("aMailen").checked,
+    });
+    if (!e.ok) {
+      meldung($("aMeldung"), e.meldung, false);
+    } else {
+      const el = $("aMeldung");
+      el.className = "meldung ok";
+      el.innerHTML = `„${esc(e.name)}“ angelegt. ${esc(e.beschreibung)}<br>` +
+        `<a href="/config/automation/edit/${encodeURIComponent(e.id)}" target="_top">In Home Assistant öffnen</a>`;
+    }
+  } catch (err) {
+    meldung($("aMeldung"), "Fehler: " + err.message, false);
+  }
+  btn.disabled = false;
+};
+
 $("erstellen").onclick = async () => {
   const btn = $("erstellen");
   btn.disabled = true;
@@ -281,6 +390,7 @@ $("archiv").onclick = async (ev) => {
 
 laden().catch(err => meldung($("meldung"), "Fehler beim Laden: " + err.message, false));
 personenLaden();
+automationVorbereiten();
 </script>
 </body>
 </html>

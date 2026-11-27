@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0
+- Neu: „Automation erstellen“ in der Weboberfläche – legt eine HA-Automation an (täglich, wöchentlich oder monatlich, Uhrzeit, drucken/mailen)
+- Relative Zeiträume für Automationen: gestern, letzte 7 Tage, letzte 30 Tage, Vorwoche, Vormonat (`zeitraum` bei `hassio.addon_stdin`)
+
 ## 1.3.0
 - Zeiträume auswerten: Von/Bis-Felder mit Schnellauswahl (Gestern, 7 Tage, 30 Tage, Vormonat)
 - Neuer Zeitraum-Bericht: je Person eine Zeile pro Tag, längste Aufenthalte mit Gesamtdauer und Ø pro Tag

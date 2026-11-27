@@ -71,6 +71,26 @@ Die Berichte liegen unter `/share/statusbericht/` (über die Samba-Freigabe
 In der Seitenleiste unter **Statusbericht**: Bericht für ein beliebiges Datum
 erstellen, Archiv ansehen, erneut drucken oder mailen, Drucker prüfen.
 
+## Automation erstellen
+
+In der Weboberfläche unter **Automation erstellen** Zeitraum, Rhythmus
+(täglich, wöchentlich an einem Wochentag, monatlich an einem Tag 1–28),
+Uhrzeit und drucken/mailen wählen. Das Add-on legt die Automation direkt in
+Home Assistant an; danach findest du sie unter Einstellungen → Automationen
+und kannst sie dort wie jede andere bearbeiten oder löschen.
+
+Die Zeiträume sind relativ und werden beim Ausführen berechnet:
+
+| Zeitraum | Bedeutung |
+|---|---|
+| `gestern` | der Vortag |
+| `letzte_7_tage` | die 7 Tage bis gestern |
+| `letzte_30_tage` | die 30 Tage bis gestern |
+| `vorwoche` | Montag bis Sonntag der vergangenen Woche |
+| `vormonat` | der ganze vergangene Kalendermonat |
+
+Hinweis: Der eingebaute tägliche Bericht (Option `uhrzeit`) läuft zusätzlich.
+
 ## Aus Automationen steuern
 
 Den Add-on-Slug findest du in der Adresszeile der Add-on-Seite
@@ -83,7 +103,9 @@ data:
   input:
     aktion: erstellen        # erstellen | drucken | mailen
     datum: "2026-11-26"      # optional, Standard = gestern
-    # oder ein Zeitraum statt datum:
+    # oder ein relativer Zeitraum (siehe oben):
+    # zeitraum: vormonat
+    # oder ein fester Zeitraum statt datum:
     # von: "2026-11-01"
     # bis: "2026-11-30"
     drucken: true            # optional, nur bei "erstellen"

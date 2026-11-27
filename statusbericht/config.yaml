@@ -1,5 +1,5 @@
 name: Statusbericht
-version: "1.3.0"
+version: "1.4.0"
 slug: statusbericht
 description: Tägliche Statusseite des Vortags als PDF – druckt sie aus und verschickt sie per E-Mail
 url: https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time/tree/main/statusbericht
@@ -10,6 +10,7 @@ init: false
 startup: application
 boot: auto
 homeassistant_api: true
+hassio_api: true
 stdin: true
 ingress: true
 ingress_port: 8099
