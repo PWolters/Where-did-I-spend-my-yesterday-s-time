@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.0
+- Neue Option „Mindestaufenthalt (Minuten)“: kurze Stationen werden ausgeblendet und ihre Zeit dem umschließenden Ort (sonst dem vorherigen) zugeschlagen – im Zeitstrahl und in den Top 3
+
 ## 1.1.1
 - Behoben: „HTTP 401 Unauthorized“ beim Zugriff auf Home Assistant – das Supervisor-Token wird jetzt auch aus der s6-Containerumgebung gelesen
 

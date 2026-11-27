@@ -5,6 +5,9 @@ configuration:
   farben:
     name: Colors
     description: Custom colors per place (zone name as in HA, color as #RRGGBB).
+  mindestdauer_minuten:
+    name: Minimum stay (minutes)
+    description: Only consider places where the stay was longer than x minutes. Shorter stops are added to the surrounding place (otherwise to the previous one). 0 = all places.
   drucken:
     name: Print
   druckmodus:

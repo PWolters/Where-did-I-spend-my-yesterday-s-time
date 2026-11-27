@@ -167,11 +167,14 @@ class Dienst:
             raise RuntimeError("Keine person-Entitäten gefunden")
 
         historie = await self.ha.history(personen_ids, start, ende)
+        mindestdauer = int(self.optionen.get("mindestdauer_minuten") or 0) * 60
         personen = []
         for eid in personen_ids:
             personen.append({
                 "name": await self.ha.anzeigename(eid),
-                "segmente": bericht.segmente_berechnen(historie.get(eid, []), start, ende),
+                "segmente": bericht.kurze_aufenthalte_glaetten(
+                    bericht.segmente_berechnen(historie.get(eid, []), start, ende),
+                    mindestdauer),
             })
 
         eigene = {f["ort"]: f["farbe"] for f in self.optionen.get("farben") or []}

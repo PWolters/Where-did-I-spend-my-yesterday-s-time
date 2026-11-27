@@ -95,6 +95,48 @@ def segmente_berechnen(zustaende, start, ende):
     return segmente
 
 
+def kurze_aufenthalte_glaetten(segmente, mindestdauer_sek):
+    """
+    Entfernt Aufenthalte, die nicht länger als mindestdauer_sek sind.
+
+    - Liegt davor und danach derselbe Ort, wird die Zeit diesem Ort
+      zugeschlagen und die drei Abschnitte werden zu einem verschmolzen
+      (z. B. Büro 2 Std. – Bäckerei 4 Min. – Büro 3 Std. → Büro 5 Std. 04 Min.).
+    - Sind die Orte davor und danach verschieden, bekommt der vorherige Ort
+      die Zeit (am Tagesanfang der folgende).
+
+    Die kürzesten Abschnitte werden zuerst bearbeitet, weil durch das
+    Verschmelzen längere Abschnitte entstehen können.
+    """
+    if mindestdauer_sek <= 0 or len(segmente) < 2:
+        return list(segmente)
+
+    seg = [list(s) for s in segmente]          # [von, bis, name]
+
+    def dauer(s):
+        return (s[1] - s[0]).total_seconds()
+
+    while len(seg) > 1:
+        kurze = [i for i, s in enumerate(seg) if dauer(s) <= mindestdauer_sek]
+        if not kurze:
+            break
+        i = min(kurze, key=lambda k: dauer(seg[k]))
+        vorher = seg[i - 1] if i > 0 else None
+        nachher = seg[i + 1] if i + 1 < len(seg) else None
+
+        if vorher and nachher and vorher[2] == nachher[2]:
+            vorher[1] = nachher[1]               # umschließender Ort übernimmt alles
+            del seg[i:i + 2]
+        elif vorher:
+            vorher[1] = seg[i][1]
+            del seg[i]
+        else:
+            nachher[0] = seg[i][0]
+            del seg[i]
+
+    return [tuple(s) for s in seg]
+
+
 def top_orte(segmente, anzahl=3):
     """Die Orte mit der längsten Gesamtdauer: [(name, sekunden), ...]"""
     summe = defaultdict(float)

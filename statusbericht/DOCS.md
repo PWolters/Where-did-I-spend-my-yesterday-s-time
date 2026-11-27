@@ -18,6 +18,7 @@ den Namen eurer Zonen.
 | Option | Bedeutung |
 |---|---|
 | `uhrzeit` | Wann der Bericht für den Vortag erstellt wird, z. B. `05:30` |
+| `mindestdauer_minuten` | Kürzere Stationen ausblenden: Zeit geht an den umschließenden Ort, sonst an den vorherigen. `0` = aus |
 | `farben` | Eigene Farben, z. B. `ort: Büro`, `farbe: "#1565c0"` |
 | `drucken` | Automatisch drucken |
 | `druckmodus` | `ipp` = direkt an den Drucker, `cups` = über CUPS-Server |

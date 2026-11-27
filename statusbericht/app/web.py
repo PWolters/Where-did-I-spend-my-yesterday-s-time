@@ -54,6 +54,7 @@ def app_erstellen(d):
             "letzter_lauf": d.letzter_lauf,
             "gestern": d.gestern().isoformat(),
             "uhrzeit": o.get("uhrzeit"),
+            "mindestdauer": o.get("mindestdauer_minuten") or 0,
             "drucken": o.get("drucken"),
             "druckmodus": o.get("druckmodus"),
             "drucker": o.get("cups_drucker") if o.get("druckmodus") == "cups" else o.get("drucker_uri"),

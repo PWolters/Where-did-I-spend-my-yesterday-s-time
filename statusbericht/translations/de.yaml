@@ -5,6 +5,9 @@ configuration:
   farben:
     name: Farben
     description: Eigene Farben je Ort (Ortsname wie in HA, Farbe als #RRGGBB).
+  mindestdauer_minuten:
+    name: Mindestaufenthalt (Minuten)
+    description: Nur Orte mit einer Aufenthaltsdauer von mehr als x Minuten berücksichtigen. Kürzere Stationen werden dem umschließenden Ort zugeschlagen (sonst dem vorherigen). 0 = alle Orte.
   drucken:
     name: Drucken
     description: Bericht automatisch ausdrucken.
