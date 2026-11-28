@@ -1,55 +1,9 @@
 configuration:
-  name:
-    name: Name
-    description: Used in announcements, calls and contact notifications.
-  vorab_erinnerung:
-    name: Pre-reminder
-    description: '''Stop eating now'' when a medication needs a gap before intake.'
-  stufe_kritisch_minuten:
-    name: Critical push after (min)
-    description: 0 = never.
-  wiederholen_minuten:
-    name: Repeat every (min)
-    description: 0 = no repeat.
-  stufe_durchsage_minuten:
-    name: Announcement after (min)
-    description: 0 = never.
-  durchsage_nur_zuhause:
-    name: Announce only when home
-  tts_sprache:
-    name: TTS language
-  stufe_anruf_minuten:
-    name: Call after (min)
-    description: 0 = never.
-  anruf_modus:
-    name: Call via
-    description: aus (off), ha_sip or skript (script)
   ha_sip_addon:
     name: ha-sip add-on slug
-  anruf_nummer:
-    name: Number to call
-  anruf_skript:
-    name: Call script
-  stufe_kontakte_minuten:
-    name: Contacts after (min)
-    description: 0 = never.
-  verpasst_nach_minuten:
-    name: Missed after (min)
-  schlummern_minuten:
-    name: Snooze (min)
+  tts_sprache:
+    name: TTS language
   puenktlich_minuten:
     name: On time ± (min)
-  vorrat_warnung_tage:
-    name: Low stock warning (days)
-    description: 0 = off.
-  vorrat_uhrzeit:
-    name: Low stock warning at
-  tagebuch_abfrage_stunden:
-    name: Diary prompt every (h)
-    description: 0 = off.
-  tagebuch_von:
-    name: Diary prompt from
-  tagebuch_bis:
-    name: Diary prompt until
   log_level:
     name: Log level

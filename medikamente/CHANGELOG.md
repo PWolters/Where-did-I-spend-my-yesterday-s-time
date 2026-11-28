@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.0
+- **Mehrere Personen:** Jede Person hat ein eigenes Profil mit Medikamenten, Plan, Tagebuch, Bericht und Einstellungen. Ein Profil gehört zu einem Home-Assistant-Benutzer; jeder sieht nur sein eigenes
+- Eskalationsstufen, Anruf, Vorratswarnung und Tagebuch-Abfrage werden jetzt je Person unter **Einstellen** gepflegt; in der Add-on-Konfiguration bleiben nur `ha_sip_addon`, `tts_sprache`, `puenktlich_minuten` und `log_level`
+- Bestehende Daten werden als Profil übernommen, das der erste Benutzer beim Öffnen übernehmen kann
+- Sensoren heißen jetzt `sensor.medikamente_<person>_…`; Ereignisse enthalten `person`; Befehle per `hassio.addon_stdin` brauchen bei mehreren Profilen `person`
+- Erinnerungen nennen bei mehreren Profilen den Namen im Titel
+
 ## 1.3.0
 - Neu unter **Einstellen → Daten zurücksetzen**: „Verlauf löschen“ (Einnahmen, Tagebuch, offene Erinnerungen; Vorrat wird auf Wunsch wieder aufgefüllt) und „Alles löschen“ (zusätzlich Medikamente und Plan). Bestätigung durch Eingabe von LÖSCHEN
 - Nach dem Zurücksetzen werden heutige, schon vergangene Zeiten nicht nachträglich erinnert

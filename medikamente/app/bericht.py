@@ -167,8 +167,8 @@ def _legende(breite):
         KLEIN)]
 
 
-def erstellen(db, von, bis, name="", puenktlich_minuten=15, jetzt=None):
-    """Erzeugt den Bericht für die Tage von..bis (date) und gibt die PDF-Bytes zurück."""
+def erstellen(db, pers, von, bis, name="", puenktlich_minuten=15, jetzt=None):
+    """Erzeugt den Bericht einer Person für die Tage von..bis (date) als PDF-Bytes."""
     jetzt = jetzt or datetime.now()
     puffer = io.BytesIO()
     doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
@@ -179,8 +179,8 @@ def erstellen(db, von, bis, name="", puenktlich_minuten=15, jetzt=None):
     teile = []
 
     von_t, bis_t = von.isoformat(), (bis + timedelta(days=1)).isoformat()
-    einnahmen = db.einnahmen_zeitraum(von_t, bis_t)
-    tagebuch = db.tagebuch(von_t, bis_t)
+    einnahmen = db.einnahmen_zeitraum(pers, von_t, bis_t)
+    tagebuch = db.tagebuch(pers, von_t, bis_t)
     tage = [von + timedelta(days=i) for i in range((bis - von).days + 1)]
 
     teile.append(Paragraph("Medikamenten- und Beweglichkeitsprotokoll", H1))
@@ -191,7 +191,7 @@ def erstellen(db, von, bis, name="", puenktlich_minuten=15, jetzt=None):
 
     # --- Aktueller Plan ---------------------------------------------------
     teile.append(Paragraph("Aktueller Einnahmeplan", H2))
-    plan = db.plan()
+    plan = db.plan(pers)
     if plan:
         je_medikament = {}
         for p in plan:

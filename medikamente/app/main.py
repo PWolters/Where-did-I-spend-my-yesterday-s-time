@@ -30,12 +30,14 @@ def optionen_laden():
 
 
 # --------------------------------------------------------------------------
-# Befehle über hassio.addon_stdin, z. B. aus einer Automation (Taster, Voice):
-#   input: "genommen"                                   (alles Fällige bestätigen)
-#   input: {"aktion": "genommen", "geplant": "2026-11-28T08:00"}
-#   input: {"aktion": "spaeter"}
-#   input: {"aktion": "ausgelassen", "geplant": "2026-11-28T08:00"}
-#   input: {"aktion": "tagebuch", "zustand": "off", "notiz": "Treppe schwer"}
+# Befehle über hassio.addon_stdin, z. B. aus einer Automation (Taster, Voice).
+# Bei mehreren Personen gehört "person" (Name oder Nummer) dazu.
+#   input: "genommen"                                   (nur bei einer Person)
+#   input: {"aktion": "genommen", "person": "Peter"}    (alles Fällige bestätigen)
+#   input: {"aktion": "genommen", "person": "Peter", "geplant": "2026-11-28T08:00"}
+#   input: {"aktion": "spaeter", "person": "Peter"}
+#   input: {"aktion": "ausgelassen", "person": "Peter", "geplant": "2026-11-28T08:00"}
+#   input: {"aktion": "tagebuch", "person": "Peter", "zustand": "off", "notiz": "Treppe schwer"}
 #          zustand: on | off | dyskinesie | schlaf
 # --------------------------------------------------------------------------
 
@@ -49,20 +51,21 @@ async def befehl_ausfuehren(d, befehl):
     geplant = befehl.get("geplant") or None
     quelle = str(befehl.get("quelle") or "automation")
     try:
-        _LOGGER.info("Befehl: %s %s", aktion, geplant or "")
+        pers = d.person_finden(befehl.get("person"))
+        _LOGGER.info("Befehl: %s für Person %s %s", aktion, pers, geplant or "")
         if aktion == "genommen":
-            n = await d.genommen(geplant, quelle)
+            n = await d.genommen(pers, geplant, quelle)
             if not n:
                 _LOGGER.info("Keine offene Einnahme zum Bestätigen")
         elif aktion == "spaeter":
-            await d.spaeter(geplant, quelle)
+            await d.spaeter(pers, geplant, quelle)
         elif aktion in ("ausgelassen", "auslassen"):
             if not geplant:
                 _LOGGER.warning("ausgelassen benötigt „geplant“")
                 return
-            await d.auslassen(geplant, quelle)
+            await d.auslassen(pers, geplant, quelle)
         elif aktion == "tagebuch":
-            await d.tagebuch(str(befehl.get("zustand", "")).lower(),
+            await d.tagebuch(pers, str(befehl.get("zustand", "")).lower(),
                              str(befehl.get("notiz") or ""), quelle)
         else:
             _LOGGER.warning("Unbekannte Aktion: %s", aktion)

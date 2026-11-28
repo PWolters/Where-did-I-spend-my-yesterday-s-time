@@ -1,7 +1,7 @@
 name: Medikamente
-version: "1.3.0"
+version: "1.4.0"
 slug: medikamente
-description: Medikamentenplan mit Einnahme-Erinnerungen, Eskalation, Vorrat, On/Off-Tagebuch und Bericht für den Arzt
+description: Medikamentenpläne für mehrere Personen mit Einnahme-Erinnerungen, Eskalation, Vorrat, On/Off-Tagebuch und Bericht für den Arzt
 url: https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time/tree/main/medikamente
 arch:
   - aarch64
@@ -19,48 +19,12 @@ panel_icon: mdi:pill
 panel_title: Medikamente
 watchdog: tcp://[HOST]:[PORT:8099]
 options:
-  name: ""
-  vorab_erinnerung: true
-  stufe_kritisch_minuten: 10
-  wiederholen_minuten: 10
-  stufe_durchsage_minuten: 20
-  durchsage_nur_zuhause: true
-  tts_sprache: de-DE
-  stufe_anruf_minuten: 30
-  anruf_modus: aus
   ha_sip_addon: c7744bff_ha-sip
-  anruf_nummer: ""
-  anruf_skript: ""
-  stufe_kontakte_minuten: 45
-  verpasst_nach_minuten: 120
-  schlummern_minuten: 10
+  tts_sprache: de-DE
   puenktlich_minuten: 15
-  vorrat_warnung_tage: 7
-  vorrat_uhrzeit: "09:00"
-  tagebuch_abfrage_stunden: 0
-  tagebuch_von: "08:00"
-  tagebuch_bis: "21:00"
   log_level: info
 schema:
-  name: str?
-  vorab_erinnerung: bool
-  stufe_kritisch_minuten: int(0,240)
-  wiederholen_minuten: int(0,120)
-  stufe_durchsage_minuten: int(0,240)
-  durchsage_nur_zuhause: bool
-  tts_sprache: str?
-  stufe_anruf_minuten: int(0,240)
-  anruf_modus: list(aus|ha_sip|skript)
   ha_sip_addon: str?
-  anruf_nummer: str?
-  anruf_skript: str?
-  stufe_kontakte_minuten: int(0,240)
-  verpasst_nach_minuten: int(15,720)
-  schlummern_minuten: int(1,120)
+  tts_sprache: str?
   puenktlich_minuten: int(1,120)
-  vorrat_warnung_tage: int(0,60)
-  vorrat_uhrzeit: match(^([01]\d|2[0-3]):[0-5]\d$)
-  tagebuch_abfrage_stunden: int(0,12)
-  tagebuch_von: match(^([01]\d|2[0-3]):[0-5]\d$)
-  tagebuch_bis: match(^([01]\d|2[0-3]):[0-5]\d$)
   log_level: list(debug|info|warning|error)

@@ -1,14 +1,29 @@
 # Medikamente
 
-Medikamentenplan mit Einnahme-Erinnerungen, die sich steigern, bis jemand
-reagiert. Dazu Vorratszählung, ein On/Off-Tagebuch für die Beweglichkeit und
-ein PDF-Bericht für die Ärztin oder den Arzt.
+Medikamentenpläne für eine oder mehrere Personen im Haushalt – mit
+Einnahme-Erinnerungen, die sich steigern, bis jemand reagiert. Dazu
+Vorratszählung, ein On/Off-Tagebuch für die Beweglichkeit und ein PDF-Bericht
+für die Ärztin oder den Arzt.
 
 > **Wichtig:** Das Add-on ist eine Erinnerungshilfe, kein Medizinprodukt.
 > Es läuft nur, solange Home Assistant läuft. Fällt der Server, das Netz oder
 > das Handy aus, kommen keine Erinnerungen. Als Rückfallebene empfiehlt sich
 > zusätzlich ein unabhängiger Wecker, z. B. die Medikamente-Funktion in Apple
 > Health. Dosis, Zeiten und Abstände zum Essen bestimmt der ärztliche Plan.
+
+## Mehrere Personen
+
+Jede Person hat ein eigenes **Profil** mit eigenen Medikamenten, eigenem Plan,
+Tagebuch, Bericht und eigenen Einstellungen (Ziele und Eskalationsstufen).
+Ein Profil gehört zu einem Home-Assistant-Benutzer: Wer die App öffnet, sieht
+**nur sein eigenes Profil**. Beim ersten Öffnen legt jeder Benutzer sein
+Profil an. Daten aus einer Version vor 1.4.0 werden als Profil übernommen,
+das der erste Benutzer per Knopf **übernehmen** kann.
+
+Damit jede Person ihr eigenes Profil hat, braucht sie einen eigenen
+HA-Benutzer (Einstellungen → Personen). Man kann sich gegenseitig als
+**Kontakt** eintragen und dann bei der Stufe „Kontakte“ für den anderen
+bestätigen, ohne dessen Plan zu sehen.
 
 ## Bedienung
 
@@ -26,10 +41,11 @@ in der Companion-App auf dem iPhone erreichbar. Die Knöpfe sind bewusst groß.
 - **Plan** – Einnahmezeiten mit Menge (auch ½ oder ¼) und Wochentagen.
 - **Bericht** – PDF für einen Zeitraum, außerdem jede Erinnerungsstufe zum
   Testen.
-- **Einstellen** – aus Listen deines Home Assistant wählen: an welches Handy
-  die Erinnerungen gehen, deine Person, Sprachausgabe, Lautsprecher (Sonos
-  zuerst, erkannt an der Sonos-Integration oder am Label „SONOS“) und die
-  Kontakte. Gilt sofort, ohne Neustart.
+- **Einstellen** – Name, und aus Listen deines Home Assistant: an welches
+  Handy die Erinnerungen gehen, deine `person`-Entität, Sprachausgabe,
+  Lautsprecher (Sonos zuerst, erkannt an der Sonos-Integration oder am Label
+  „SONOS“), Kontakte und WhatsApp. Außerdem die Eskalationsstufen, der Anruf,
+  Vorratswarnung und Tagebuch-Abfrage. Gilt sofort, ohne Neustart.
 
 ## Erinnerung und Eskalation
 
@@ -44,12 +60,16 @@ ausgelassen ist. Die Minuten zählen ab der geplanten Zeit:
 | 4 Anruf | 30 Min. | Anruf über ha-sip: „1“ = genommen, „2“ = später |
 | 5 Kontakte | 45 Min. | Kritischer Push an die Kontakte, die **für dich bestätigen** können |
 
-Zwischen den Stufen wird der Push alle `wiederholen_minuten` wiederholt.
-Nach `verpasst_nach_minuten` wird die Einnahme als **verpasst** eingetragen.
-**Später** verschiebt die ganze Kette um `schlummern_minuten`.
+Die Minuten stellt jede Person unter **Einstellen → Eskalation** selbst ein.
+Zwischen den Stufen wird der Push wiederholt („Wiederholen alle“). Nach
+„Verpasst nach“ wird die Einnahme als **verpasst** eingetragen. **Später**
+verschiebt die ganze Kette.
 
 Stufen mit `0` Minuten sind ausgeschaltet. Durchsage, Anruf und Kontakte
-laufen nur, wenn die nötigen Optionen ausgefüllt sind.
+laufen nur, wenn die nötigen Felder ausgefüllt sind. Der Anruf geht direkt
+über ha-sip (Nummer im ha-sip-Format, z. B. `sip:+49171…@anbieter`) oder über
+ein eigenes Skript, das die Variablen `nachricht`, `prioritaet`, `person`,
+`geplant` und `medikamente` erhält.
 
 ### WhatsApp
 
@@ -89,32 +109,15 @@ lässt es sich prüfen.
 
 ## Konfiguration
 
-Mitteilungsziel, Person, Sprachausgabe, Lautsprecher und Kontakte werden im
-Reiter **Einstellen** der Weboberfläche gewählt. In der Add-on-Konfiguration
-stehen die Zeiten und der Anruf:
+Fast alles wird je Person im Reiter **Einstellen** gepflegt. In der
+Add-on-Konfiguration stehen nur Werte, die für alle gelten:
 
 | Option | Bedeutung |
 |---|---|
-| `name` | Dein Name für Ansagen, Anrufe und Kontakt-Mitteilungen |
-| `vorab_erinnerung` | Hinweis „jetzt nichts mehr essen“ vor der Einnahme |
-| `stufe_kritisch_minuten` | Ab wann der Push kritisch wird (0 = nie) |
-| `wiederholen_minuten` | Abstand der Wiederholungen (0 = nicht wiederholen) |
-| `stufe_durchsage_minuten` | Ab wann angesagt wird (0 = nie) |
-| `durchsage_nur_zuhause` | Ansage nur, wenn die gewählte Person zu Hause ist |
-| `tts_sprache` | z. B. `de-DE` |
-| `stufe_anruf_minuten` | Ab wann angerufen wird (0 = nie) |
-| `anruf_modus` | `aus`, `ha_sip` (direkt) oder `skript` (eigenes Skript) |
 | `ha_sip_addon` | Slug des ha-sip-Add-ons, meist `c7744bff_ha-sip` |
-| `anruf_nummer` | Zielnummer im ha-sip-Format, z. B. `sip:+49171…@dein-anbieter` |
-| `anruf_skript` | Bei `skript`: z. B. `script.anruf`. Erhält die Variablen `nachricht`, `prioritaet`, `geplant`, `medikamente` |
-| `stufe_kontakte_minuten` | Ab wann Kontakte informiert werden (0 = nie) |
-| `verpasst_nach_minuten` | Danach gilt die Einnahme als verpasst |
-| `schlummern_minuten` | Dauer von „Später“ |
+| `tts_sprache` | Sprache der Ansagen und Anrufe, z. B. `de-DE` |
 | `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht |
-| `vorrat_warnung_tage` | Täglicher Hinweis, wenn ein Vorrat nur noch so viele Tage reicht (0 = aus) |
-| `vorrat_uhrzeit` | Uhrzeit dieses Hinweises |
-| `tagebuch_abfrage_stunden` | Alle x Stunden fragen „Wie geht es dir?“ mit Knöpfen ON/OFF/Überbewegungen (0 = aus) |
-| `tagebuch_von`, `tagebuch_bis` | Zeitfenster für diese Abfrage |
+| `log_level` | Ausführlichkeit des Protokolls |
 
 ## On/Off-Tagebuch
 
@@ -139,18 +142,22 @@ per Mail verschicken, in „Dateien“ sichern oder drucken.
 
 | Entität | Inhalt |
 |---|---|
-| `sensor.medikamente_naechste_einnahme` | Zeitpunkt der nächsten Einnahme, Attribut `medikamente` |
-| `sensor.medikamente_offen` | Anzahl fälliger, unbestätigter Einnahmen, Attribute `seit`, `stufe` |
-| `sensor.medikamente_heute` | Heute genommen, Attribute `geplant`, `ausgelassen`, `verpasst` |
-| `sensor.medikament_<name>_vorrat` | Vorrat je Medikament, Attribute `reichweite_tage`, `leer_am` |
-| `sensor.medikamente_beweglichkeit` | Letzter Tagebuch-Zustand |
+Je Person (`<person>` = Profilname, z. B. `peter`):
+
+| Entität | Inhalt |
+|---|---|
+| `sensor.medikamente_<person>_naechste_einnahme` | Zeitpunkt der nächsten Einnahme, Attribut `medikamente` |
+| `sensor.medikamente_<person>_offen` | Anzahl fälliger, unbestätigter Einnahmen, Attribute `seit`, `stufe` |
+| `sensor.medikamente_<person>_heute` | Heute genommen, Attribute `geplant`, `ausgelassen`, `verpasst` |
+| `sensor.medikament_<person>_<medikament>_vorrat` | Vorrat je Medikament, Attribute `reichweite_tage`, `leer_am` |
+| `sensor.medikamente_<person>_beweglichkeit` | Letzter Tagebuch-Zustand |
 
 ### Ereignisse
 
 `medikamente_erinnerung` (mit `stufe`), `medikamente_genommen`,
 `medikamente_ausgelassen`, `medikamente_verpasst`,
-`medikamente_vorrat_niedrig`, `medikamente_tagebuch` – z. B. um bei
-Stufe 3 zusätzlich das Licht blinken zu lassen.
+`medikamente_vorrat_niedrig`, `medikamente_tagebuch` – jeweils mit `person`,
+z. B. um bei Stufe 3 zusätzlich das Licht blinken zu lassen.
 
 ### Befehle per `hassio.addon_stdin`
 
@@ -160,20 +167,22 @@ Damit lässt sich die Einnahme auch per Taster, KNX oder Sprachbefehl bestätige
 action: hassio.addon_stdin
 data:
   addon: <slug>_medikamente    # steht auf der Info-Seite des Add-ons
-  input: genommen              # alles Fällige (und die nächsten 30 Min.)
+  input:
+    aktion: genommen           # alles Fällige (und die nächsten 30 Min.)
+    person: Peter              # Profilname; nur bei einem einzigen Profil entbehrlich
 ```
 
 Weitere Befehle:
 
 ```yaml
-input: {aktion: spaeter}
-input: {aktion: ausgelassen, geplant: "2026-11-28T08:00"}
-input: {aktion: tagebuch, zustand: off, notiz: "Treppe schwer"}   # on | off | dyskinesie | schlaf
+input: {aktion: spaeter, person: Peter}
+input: {aktion: ausgelassen, person: Peter, geplant: "2026-11-28T08:00"}
+input: {aktion: tagebuch, person: Peter, zustand: off, notiz: "Treppe schwer"}   # on | off | dyskinesie | schlaf
 ```
 
 ## Daten
 
-Unter **Einstellen → Daten zurücksetzen** lässt sich der Verlauf löschen
+Unter **Einstellen → Daten zurücksetzen** lässt sich der Verlauf des eigenen Profils löschen
 (z. B. nach dem Ausprobieren) – Medikamente, Plan und Einstellungen bleiben,
 der Vorrat wird auf Wunsch um die gelöschten Einnahmen wieder aufgefüllt.
 „Alles löschen“ entfernt zusätzlich Medikamente und Plan.

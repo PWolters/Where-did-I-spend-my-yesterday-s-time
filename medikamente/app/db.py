@@ -2,8 +2,11 @@
 Datenhaltung in SQLite (/data/medikamente.db).
 
 Zeiten werden als lokale Ortszeit im Format "YYYY-MM-DDTHH:MM[:SS]" gespeichert.
+Alle Daten gehören zu einer Person (Profil); jede Person ist einem
+Home-Assistant-Benutzer zugeordnet.
 """
 
+import json
 import os
 import sqlite3
 import threading
@@ -11,6 +14,14 @@ import threading
 DB_DATEI = os.environ.get("DB_DATEI", "/data/medikamente.db")
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS personen (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    ha_user_id TEXT UNIQUE,            -- NULL = noch keinem HA-Benutzer zugeordnet
+    ha_user_name TEXT NOT NULL DEFAULT '',
+    einstellungen TEXT NOT NULL DEFAULT '{}'
+);
+
 CREATE TABLE IF NOT EXISTS medikamente (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -44,7 +55,7 @@ CREATE TABLE IF NOT EXISTS einnahmen (
     einheit TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'offen',   -- offen | genommen | ausgelassen | verpasst
     zeitpunkt TEXT,                    -- wann genommen / ausgelassen
-    quelle TEXT,                       -- push | web | anruf | kontakt | automation
+    quelle TEXT,                       -- push | web | anruf | kontakt | whatsapp | automation
     stufe INTEGER NOT NULL DEFAULT 0,  -- höchste bereits ausgelöste Eskalationsstufe
     letzte_meldung TEXT,               -- Zeitpunkt der letzten Erinnerung
     start TEXT,                        -- Bezugszeit für die Eskalation (nach „Später“)
@@ -57,7 +68,7 @@ CREATE INDEX IF NOT EXISTS einnahmen_status ON einnahmen (status);
 CREATE TABLE IF NOT EXISTS tagebuch (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     zeit TEXT NOT NULL,
-    zustand TEXT NOT NULL,             -- on | off | dyskinesie | schlaf
+    zustand TEXT NOT NULL,             -- on | off | dyskinesie | schlaf | notiz
     notiz TEXT NOT NULL DEFAULT ''
 );
 
@@ -78,6 +89,9 @@ CREATE TABLE IF NOT EXISTS gesendet (   -- verhindert doppelte Mitteilungen
 );
 """
 
+# Tabellen, die einer Person gehören (Spalte person_id, ab Version 1.4)
+PERSONEN_TABELLEN = ("medikamente", "einnahmen", "tagebuch", "termine")
+
 ZUSTAENDE = {
     "on": "ON – gut beweglich",
     "off": "OFF – unbeweglich",
@@ -97,6 +111,29 @@ class Datenbank:
         self._sperre = threading.RLock()
         with self._sperre:
             self._con.executescript(SCHEMA)
+            self._migrieren()
+
+    def _migrieren(self):
+        """Ergänzt person_id in Datenbanken aus Versionen vor 1.4."""
+        for tabelle in PERSONEN_TABELLEN:
+            spalten = {z["name"] for z in self._con.execute(f"PRAGMA table_info({tabelle})")}
+            if "person_id" not in spalten:
+                self._con.execute(f"ALTER TABLE {tabelle} ADD COLUMN person_id INTEGER")
+        self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
+        self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
+
+    def ohne_person(self):
+        """Gibt es Daten, die noch keiner Person gehören (alte Version)?"""
+        for tabelle in PERSONEN_TABELLEN:
+            if self.eine(f"SELECT 1 AS x FROM {tabelle} WHERE person_id IS NULL LIMIT 1"):
+                return True
+        return False
+
+    def person_zuordnen_alle(self, pers):
+        for tabelle in PERSONEN_TABELLEN:
+            self.ausfuehren(f"UPDATE {tabelle} SET person_id = ? WHERE person_id IS NULL", pers)
+
+    # --- Grundfunktionen --------------------------------------------------
 
     def alle(self, sql, *werte):
         with self._sperre:
@@ -114,37 +151,80 @@ class Datenbank:
             # bei UPDATE/DELETE die ID des letzten INSERT der Verbindung)
             return cur.lastrowid if sql.lstrip().upper().startswith("INSERT") else cur.rowcount
 
+    # --- Personen ---------------------------------------------------------
+
+    @staticmethod
+    def _person(z):
+        if not z:
+            return None
+        z = dict(z)
+        try:
+            z["einstellungen"] = json.loads(z.get("einstellungen") or "{}")
+        except ValueError:
+            z["einstellungen"] = {}
+        return z
+
+    def personen(self):
+        return [self._person(z) for z in self.alle("SELECT * FROM personen ORDER BY id")]
+
+    def person(self, pers):
+        return self._person(self.eine("SELECT * FROM personen WHERE id = ?", pers))
+
+    def person_fuer_benutzer(self, ha_user_id):
+        return self._person(self.eine("SELECT * FROM personen WHERE ha_user_id = ?", ha_user_id))
+
+    def person_anlegen(self, name, einstellungen=None, ha_user_id=None, ha_user_name=""):
+        return self.ausfuehren(
+            "INSERT INTO personen (name, ha_user_id, ha_user_name, einstellungen) VALUES (?, ?, ?, ?)",
+            name, ha_user_id, ha_user_name or "", json.dumps(einstellungen or {}, ensure_ascii=False))
+
+    def person_benutzer_setzen(self, pers, ha_user_id, ha_user_name=""):
+        self.ausfuehren("UPDATE personen SET ha_user_id = ?, ha_user_name = ? WHERE id = ?",
+                        ha_user_id, ha_user_name or "", pers)
+
+    def person_speichern(self, pers, name=None, einstellungen=None):
+        if name is not None:
+            self.ausfuehren("UPDATE personen SET name = ? WHERE id = ?", name, pers)
+        if einstellungen is not None:
+            self.ausfuehren("UPDATE personen SET einstellungen = ? WHERE id = ?",
+                            json.dumps(einstellungen, ensure_ascii=False), pers)
+
     # --- Medikamente ------------------------------------------------------
 
-    def medikamente(self, nur_aktive=False):
-        sql = "SELECT * FROM medikamente"
+    def medikamente(self, pers, nur_aktive=False):
+        sql = "SELECT * FROM medikamente WHERE person_id = ?"
         if nur_aktive:
-            sql += " WHERE aktiv = 1"
-        return self.alle(sql + " ORDER BY name COLLATE NOCASE")
+            sql += " AND aktiv = 1"
+        return self.alle(sql + " ORDER BY name COLLATE NOCASE", pers)
 
-    def medikament(self, mid):
-        return self.eine("SELECT * FROM medikamente WHERE id = ?", mid)
+    def medikament(self, mid, pers=None):
+        if pers is None:
+            return self.eine("SELECT * FROM medikamente WHERE id = ?", mid)
+        return self.eine("SELECT * FROM medikamente WHERE id = ? AND person_id = ?", mid, pers)
 
     FELDER_MEDIKAMENT = ("name", "staerke", "einheit", "vorrat", "packung",
                          "essen_vorher_min", "essen_nachher_min", "hinweis", "aktiv")
 
-    def medikament_speichern(self, daten, mid=None):
+    def medikament_speichern(self, pers, daten, mid=None):
         felder = {k: daten[k] for k in self.FELDER_MEDIKAMENT if k in daten}
         if mid:
             if felder:
                 zuweisung = ", ".join(f"{k} = ?" for k in felder)
-                self.ausfuehren(f"UPDATE medikamente SET {zuweisung} WHERE id = ?",
-                                *felder.values(), mid)
+                self.ausfuehren(f"UPDATE medikamente SET {zuweisung} WHERE id = ? AND person_id = ?",
+                                *felder.values(), mid, pers)
             return mid
+        felder["person_id"] = pers
         spalten = ", ".join(felder)
         platzhalter = ", ".join("?" for _ in felder)
         return self.ausfuehren(f"INSERT INTO medikamente ({spalten}) VALUES ({platzhalter})",
                                *felder.values())
 
-    def medikament_loeschen(self, mid):
+    def medikament_loeschen(self, pers, mid):
         """Löscht ein Medikament samt Plan. Gibt es bereits Einnahmen, wird es nur
         deaktiviert, damit Berichte vollständig bleiben."""
         with self._sperre:
+            if not self.medikament(mid, pers):
+                raise ValueError("Medikament nicht gefunden")
             self.ausfuehren("DELETE FROM einnahmen WHERE medikament_id = ? AND status = 'offen'", mid)
             self.ausfuehren("DELETE FROM plan WHERE medikament_id = ?", mid)
             if self.eine("SELECT 1 AS x FROM einnahmen WHERE medikament_id = ? LIMIT 1", mid):
@@ -159,76 +239,97 @@ class Datenbank:
 
     # --- Plan -------------------------------------------------------------
 
-    def plan(self, nur_aktive=True):
-        sql = ("SELECT p.*, m.name, m.staerke, m.einheit, m.aktiv AS medikament_aktiv "
-               "FROM plan p JOIN medikamente m ON m.id = p.medikament_id")
+    def plan(self, pers=None, nur_aktive=True):
+        """Planeinträge einer Person – ohne Person die aller Personen."""
+        sql = ("SELECT p.*, m.name, m.staerke, m.einheit, m.person_id, "
+               "m.aktiv AS medikament_aktiv FROM plan p JOIN medikamente m ON m.id = p.medikament_id "
+               "WHERE 1 = 1")
+        werte = []
+        if pers is not None:
+            sql += " AND m.person_id = ?"
+            werte.append(pers)
         if nur_aktive:
-            sql += " WHERE p.aktiv = 1 AND m.aktiv = 1"
-        return self.alle(sql + " ORDER BY p.uhrzeit, m.name COLLATE NOCASE")
+            sql += " AND p.aktiv = 1 AND m.aktiv = 1"
+        return self.alle(sql + " ORDER BY p.uhrzeit, m.name COLLATE NOCASE", *werte)
 
-    def plan_speichern(self, daten, pid=None, jetzt=None):
-        if pid:
+    def plan_eintrag(self, plan_id, pers):
+        return self.eine("SELECT p.* FROM plan p JOIN medikamente m ON m.id = p.medikament_id "
+                         "WHERE p.id = ? AND m.person_id = ?", plan_id, pers)
+
+    def plan_speichern(self, daten, plan_id=None, jetzt=None):
+        if plan_id:
             self.ausfuehren("UPDATE plan SET medikament_id = ?, uhrzeit = ?, menge = ?, "
                             "wochentage = ? WHERE id = ?",
                             daten["medikament_id"], daten["uhrzeit"], daten["menge"],
-                            daten["wochentage"], pid)
+                            daten["wochentage"], plan_id)
             # noch offene, künftige Einnahmen dieses Eintrags neu anlegen lassen
             self.ausfuehren("DELETE FROM einnahmen WHERE plan_id = ? AND status = 'offen' "
-                            "AND stufe = 0 AND geplant > ?", pid, jetzt)
-            self.ausfuehren("UPDATE plan SET erstellt = ? WHERE id = ?", jetzt, pid)
-            return pid
+                            "AND stufe = 0 AND geplant > ?", plan_id, jetzt)
+            self.ausfuehren("UPDATE plan SET erstellt = ? WHERE id = ?", jetzt, plan_id)
+            return plan_id
         return self.ausfuehren("INSERT INTO plan (medikament_id, uhrzeit, menge, wochentage, "
                                "erstellt) VALUES (?, ?, ?, ?, ?)",
                                daten["medikament_id"], daten["uhrzeit"], daten["menge"],
                                daten["wochentage"], jetzt)
 
-    def plan_loeschen(self, pid, jetzt):
+    def plan_loeschen(self, plan_id, jetzt):
         self.ausfuehren("DELETE FROM einnahmen WHERE plan_id = ? AND status = 'offen' "
-                        "AND geplant > ?", pid, jetzt)
-        self.ausfuehren("DELETE FROM plan WHERE id = ?", pid)
+                        "AND geplant > ?", plan_id, jetzt)
+        self.ausfuehren("DELETE FROM plan WHERE id = ?", plan_id)
 
     # --- Einnahmen --------------------------------------------------------
 
     def einnahme_anlegen(self, geplant, eintrag):
         self.ausfuehren(
             "INSERT OR IGNORE INTO einnahmen (geplant, plan_id, medikament_id, name, menge, "
-            "einheit, start) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "einheit, start, person_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             geplant, eintrag["id"], eintrag["medikament_id"],
             (eintrag["name"] + " " + eintrag["staerke"]).strip(),
-            eintrag["menge"], eintrag["einheit"], geplant)
+            eintrag["menge"], eintrag["einheit"], geplant, eintrag["person_id"])
 
-    def einnahmen_zeitraum(self, von, bis):
-        """Geplante Einnahmen und zusätzliche Einnahmen zwischen von und bis (Text)."""
+    def einnahme(self, eid, pers):
+        return self.eine("SELECT * FROM einnahmen WHERE id = ? AND person_id = ?", eid, pers)
+
+    def einnahmen_zeitraum(self, pers, von, bis):
+        """Geplante und zusätzliche Einnahmen einer Person zwischen von und bis (Text)."""
         return self.alle(
-            "SELECT * FROM einnahmen WHERE (geplant >= ? AND geplant < ?) "
-            "OR (geplant IS NULL AND zeitpunkt >= ? AND zeitpunkt < ?) "
-            "ORDER BY COALESCE(geplant, zeitpunkt), name", von, bis, von, bis)
+            "SELECT * FROM einnahmen WHERE person_id = ? AND ((geplant >= ? AND geplant < ?) "
+            "OR (geplant IS NULL AND zeitpunkt >= ? AND zeitpunkt < ?)) "
+            "ORDER BY COALESCE(geplant, zeitpunkt), name", pers, von, bis, von, bis)
 
-    def offene_bis(self, zeit):
+    def offene_bis(self, zeit, pers=None):
+        if pers is None:
+            return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant <= ? "
+                             "ORDER BY geplant", zeit)
         return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant <= ? "
-                         "ORDER BY geplant", zeit)
+                         "AND person_id = ? ORDER BY geplant", zeit, pers)
 
-    def termin_offen(self, geplant):
-        return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant = ?", geplant)
+    def termin_offen(self, pers, geplant):
+        return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant = ? "
+                         "AND person_id = ?", geplant, pers)
 
     # --- Tagebuch ---------------------------------------------------------
 
-    def tagebuch(self, von, bis):
-        return self.alle("SELECT * FROM tagebuch WHERE zeit >= ? AND zeit < ? ORDER BY zeit",
-                         von, bis)
+    def tagebuch(self, pers, von, bis):
+        return self.alle("SELECT * FROM tagebuch WHERE person_id = ? AND zeit >= ? AND zeit < ? "
+                         "ORDER BY zeit", pers, von, bis)
 
-    def tagebuch_eintragen(self, zeit, zustand, notiz=""):
-        return self.ausfuehren("INSERT INTO tagebuch (zeit, zustand, notiz) VALUES (?, ?, ?)",
-                               zeit, zustand, notiz or "")
+    def tagebuch_eintragen(self, pers, zeit, zustand, notiz=""):
+        return self.ausfuehren("INSERT INTO tagebuch (zeit, zustand, notiz, person_id) "
+                               "VALUES (?, ?, ?, ?)", zeit, zustand, notiz or "", pers)
 
-    def letzter_tagebucheintrag(self):
-        return self.eine("SELECT * FROM tagebuch ORDER BY zeit DESC LIMIT 1")
+    def tagebuch_loeschen(self, pers, tid):
+        return self.ausfuehren("DELETE FROM tagebuch WHERE id = ? AND person_id = ?", tid, pers)
+
+    def letzter_tagebucheintrag(self, pers):
+        return self.eine("SELECT * FROM tagebuch WHERE person_id = ? AND zustand != 'notiz' "
+                         "ORDER BY zeit DESC LIMIT 1", pers)
 
     # --- Termine & Merker -------------------------------------------------
 
-    def termin_anlegen(self, zeit, art, titel, text):
-        return self.ausfuehren("INSERT INTO termine (zeit, art, titel, text) VALUES (?, ?, ?, ?)",
-                               zeit, art, titel, text)
+    def termin_anlegen(self, pers, zeit, art, titel, text):
+        return self.ausfuehren("INSERT INTO termine (zeit, art, titel, text, person_id) "
+                               "VALUES (?, ?, ?, ?, ?)", zeit, art, titel, text, pers)
 
     def faellige_termine(self, jetzt):
         return self.alle("SELECT * FROM termine WHERE erledigt = 0 AND zeit <= ? ORDER BY zeit",
@@ -247,3 +348,23 @@ class Datenbank:
     def aufraeumen(self, grenze):
         self.ausfuehren("DELETE FROM gesendet WHERE zeit < ?", grenze)
         self.ausfuehren("DELETE FROM termine WHERE erledigt = 1 AND zeit < ?", grenze)
+
+    # --- Zurücksetzen -----------------------------------------------------
+
+    def person_zuruecksetzen(self, pers, alles, jetzt):
+        anzahl = {
+            "einnahmen": self.ausfuehren("DELETE FROM einnahmen WHERE person_id = ?", pers),
+            "tagebuch": self.ausfuehren("DELETE FROM tagebuch WHERE person_id = ?", pers),
+        }
+        self.ausfuehren("DELETE FROM termine WHERE person_id = ?", pers)
+        self.ausfuehren("DELETE FROM gesendet WHERE schluessel LIKE ?", f"p{pers}_%")
+        plan_ids = "SELECT p.id FROM plan p JOIN medikamente m ON m.id = p.medikament_id " \
+                   "WHERE m.person_id = ?"
+        if alles:
+            anzahl["plan"] = self.ausfuehren(f"DELETE FROM plan WHERE id IN ({plan_ids})", pers)
+            anzahl["medikamente"] = self.ausfuehren("DELETE FROM medikamente WHERE person_id = ?",
+                                                    pers)
+        else:
+            # Sonst würden die heutigen, schon vergangenen Zeiten sofort neu erinnert
+            self.ausfuehren(f"UPDATE plan SET erstellt = ? WHERE id IN ({plan_ids})", jetzt, pers)
+        return anzahl

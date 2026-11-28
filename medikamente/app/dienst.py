@@ -1,6 +1,7 @@
 """
 Medikamente-Dienst: Einnahmen anlegen, erinnern, eskalieren, bestätigen,
-Vorrat zählen, Tagebuch abfragen und Sensoren in Home Assistant pflegen.
+Vorrat zählen, Tagebuch abfragen und Sensoren in Home Assistant pflegen –
+für mehrere Personen, jede mit eigenen Einstellungen.
 """
 
 import asyncio
@@ -16,9 +17,10 @@ from db import ZUSTAENDE
 
 _LOGGER = logging.getLogger("medikamente")
 
-# Aktionskennungen in den Mitteilungen der Companion-App
-AKTION = re.compile(r"^MEDI_(OK|OKK|SPAETER|SKIP)_(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$")
-AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(on|off|dyskinesie|schlaf)$")
+# Aktionskennungen in den Mitteilungen der Companion-App:
+#   MEDI_OK_<person>_<geplant>   (ältere Mitteilungen ohne <person>_)
+AKTION = re.compile(r"^MEDI_(OK|OKK|SPAETER|SKIP)_(?:(\d+)_)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$")
+AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(?:(\d+)_)?(on|off|dyskinesie|schlaf)$")
 
 STUFEN = {
     1: "Erinnerung",
@@ -30,20 +32,53 @@ STUFEN = {
 
 TAKT_SEKUNDEN = 20
 
-# In der Weboberfläche gewählte Einstellungen (Auswahllisten aus Home Assistant)
-EINSTELLUNGEN_DATEI = os.environ.get("EINSTELLUNGEN_DATEI", "/data/einstellungen.json")
-AUSWAHL_FELDER = {
+# Einstellungen je Person (in der Weboberfläche gepflegt) mit Standardwerten
+PERSON_STANDARD = {
+    # Ziele
     "benachrichtigen": "",
-    "person": "",
+    "person": "",                  # person-Entität für „Durchsage nur zu Hause“
     "durchsage_lautsprecher": [],
     "tts_entity": "",
     "kontakte": [],
+    "whatsapp_konto": "",          # entry_id, falls mehrere WhatsApp-Konten eingerichtet sind
     "whatsapp_ich": "",            # eigene Nummer, z. B. +49171…
     "whatsapp_ich_stufe": 0,       # 0 = aus, 1 = mit der Erinnerung, 2 = ab kritisch
     "whatsapp_kontakte": [],       # [{"name": "Barra", "nummer": "+49…"}]
     "whatsapp_knoepfe": False,     # Knöpfe statt Antwort-Text (nicht jede WhatsApp-Version)
-    "whatsapp_konto": "",          # entry_id, falls mehrere WhatsApp-Konten eingerichtet sind
+    # Eskalation
+    "vorab_erinnerung": True,
+    "stufe_kritisch_minuten": 10,
+    "wiederholen_minuten": 10,
+    "stufe_durchsage_minuten": 20,
+    "durchsage_nur_zuhause": True,
+    "stufe_anruf_minuten": 30,
+    "anruf_modus": "aus",          # aus | ha_sip | skript
+    "anruf_nummer": "",
+    "anruf_skript": "",
+    "stufe_kontakte_minuten": 45,
+    "verpasst_nach_minuten": 120,
+    "schlummern_minuten": 10,
+    # Vorrat & Tagebuch
+    "vorrat_warnung_tage": 7,
+    "vorrat_uhrzeit": "09:00",
+    "tagebuch_abfrage_stunden": 0,
+    "tagebuch_von": "08:00",
+    "tagebuch_bis": "21:00",
 }
+
+# Zahlenbereiche der Einstellungen
+BEREICHE = {
+    "whatsapp_ich_stufe": (0, 2), "stufe_kritisch_minuten": (0, 240),
+    "wiederholen_minuten": (0, 120), "stufe_durchsage_minuten": (0, 240),
+    "stufe_anruf_minuten": (0, 240), "stufe_kontakte_minuten": (0, 240),
+    "verpasst_nach_minuten": (15, 720), "schlummern_minuten": (1, 120),
+    "vorrat_warnung_tage": (0, 60), "tagebuch_abfrage_stunden": (0, 12),
+}
+UHRZEIT_FELDER = ("vorrat_uhrzeit", "tagebuch_von", "tagebuch_bis")
+UHRZEIT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+# Bis Version 1.3 lagen die Einstellungen hier bzw. in den Add-on-Optionen
+ALTE_EINSTELLUNGEN = os.environ.get("EINSTELLUNGEN_DATEI", "/data/einstellungen.json")
 
 # Antworten per WhatsApp, die als Bestätigung bzw. „später“ gelten
 WA_GENOMMEN = {"genommen", "erledigt", "eingenommen"}
@@ -98,24 +133,46 @@ def menge_gesprochen(menge, einheit):
 
 
 def slug(text):
-    t = text.lower()
+    t = str(text).lower()
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         t = t.replace(a, b)
-    return re.sub(r"[^a-z0-9]+", "_", t).strip("_") or "medikament"
+    return re.sub(r"[^a-z0-9]+", "_", t).strip("_") or "x"
 
 
 class Dienst:
 
     def __init__(self, optionen, ha, db):
-        self.o = dict(optionen)
-        self.o.update(self._einstellungen_laden(optionen))
+        self.o = dict(optionen)            # globale Add-on-Optionen
         self.ha = ha
         self.db = db
         self.tz = ZoneInfo("Europe/Berlin")
         self.sperre = asyncio.Lock()
         self.addon_slug = "local_medikamente"
         self._sensor_auffrischen = datetime.min
-        self._wa_wartet = {}       # Nummer → {geplant, rolle, zeit}
+        self._wa_wartet = {}       # Nummer → {person: {geplant, rolle, ziel, zeit}}
+        self._migrieren()
+
+    def _migrieren(self):
+        """Daten und Einstellungen aus Versionen vor 1.4 (eine Person) übernehmen."""
+        if self.db.personen():
+            if self.db.ohne_person():
+                self.db.person_zuordnen_alle(self.db.personen()[0]["id"])
+            return
+        alt = {k: self.o[k] for k in PERSON_STANDARD if k in self.o}
+        try:
+            with open(ALTE_EINSTELLUNGEN, encoding="utf-8") as f:
+                alt.update({k: v for k, v in json.load(f).items() if k in PERSON_STANDARD})
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            _LOGGER.warning("Alte Einstellungen nicht lesbar: %s", e)
+        if not alt and not self.db.ohne_person():
+            return
+        name = (self.o.get("name") or "").strip() or "Ich"
+        pers = self.db.person_anlegen(name, {**PERSON_STANDARD, **alt})
+        self.db.person_zuordnen_alle(pers)
+        _LOGGER.info("Bestehende Daten als Profil „%s“ übernommen – wird dem ersten "
+                     "HA-Benutzer angeboten, der die App öffnet", name)
 
     async def starten(self):
         try:
@@ -124,32 +181,46 @@ class Dienst:
         except Exception as e:
             _LOGGER.warning("Zeitzone aus HA nicht lesbar, nutze Europe/Berlin: %s", e)
         self.addon_slug = await self.ha.addon_slug()
-        _LOGGER.info("Zeitzone: %s, Add-on: %s, Mitteilungen an %s",
-                     self.tz, self.addon_slug, self.o.get("benachrichtigen"))
+        personen = self.db.personen()
+        _LOGGER.info("Zeitzone: %s, Add-on: %s, Personen: %s", self.tz, self.addon_slug,
+                     ", ".join(f"{p['name']} ({p['ha_user_name'] or 'ohne Benutzer'})"
+                               for p in personen) or "noch keine")
 
-    # --- Einstellungen aus der Weboberfläche ------------------------------
+    # --- Personen & Einstellungen -----------------------------------------
 
-    @staticmethod
-    def _einstellungen_laden(optionen):
-        """Gespeicherte Auswahl laden. Fehlt die Datei, werden Werte aus den
-        Add-on-Optionen älterer Versionen übernommen."""
-        werte = {k: optionen.get(k, v) for k, v in AUSWAHL_FELDER.items()}
-        try:
-            with open(EINSTELLUNGEN_DATEI, encoding="utf-8") as f:
-                gespeichert = json.load(f)
-            werte.update({k: v for k, v in gespeichert.items() if k in AUSWAHL_FELDER})
-        except FileNotFoundError:
-            pass
-        except Exception as e:
-            _LOGGER.warning("Einstellungen nicht lesbar: %s", e)
-        return werte
+    def konfig(self, pers):
+        """Einstellungen einer Person (mit Standardwerten) plus id und name."""
+        person = self.db.person(pers)
+        if not person:
+            raise ValueError("Person nicht gefunden")
+        return {**PERSON_STANDARD, **person["einstellungen"],
+                "id": person["id"], "name": person["name"]}
 
-    def einstellungen(self):
-        return {k: self.o.get(k, v) for k, v in AUSWAHL_FELDER.items()}
+    def alle_konfig(self):
+        return [self.konfig(p["id"]) for p in self.db.personen()]
 
-    def einstellungen_speichern(self, werte):
-        neu = self.einstellungen()
-        for k, standard in AUSWAHL_FELDER.items():
+    def person_finden(self, angabe=None):
+        """Person aus Name oder ID (für Befehle per stdin); ohne Angabe die einzige."""
+        personen = self.db.personen()
+        if angabe in (None, ""):
+            if len(personen) == 1:
+                return personen[0]["id"]
+            raise ValueError("Mehrere Personen – bitte „person“ angeben")
+        for p in personen:
+            if str(p["id"]) == str(angabe) or p["name"].lower() == str(angabe).lower():
+                return p["id"]
+        raise ValueError(f"Person „{angabe}“ nicht gefunden")
+
+    def einstellungen(self, pers):
+        k = self.konfig(pers)
+        return {"name": k["name"], **{f: k[f] for f in PERSON_STANDARD}}
+
+    def einstellungen_speichern(self, pers, werte):
+        neu = self.einstellungen(pers)
+        name = str(werte.get("name", neu["name"]) or "").strip()[:40]
+        if not name:
+            raise ValueError("Name fehlt")
+        for k, standard in PERSON_STANDARD.items():
             if k not in werte:
                 continue
             wert = werte[k]
@@ -166,22 +237,22 @@ class Dienst:
                     liste.append({"name": str(eintrag.get("name") or "").strip()[:40],
                                   "nummer": nummer})
                 neu[k] = liste
-                continue
-            if isinstance(standard, bool):
+            elif isinstance(standard, bool):
                 neu[k] = bool(wert)
-                continue
-            if isinstance(standard, int):
-                neu[k] = int(wert or 0)
-                if neu[k] not in (0, 1, 2):
-                    raise ValueError("Ungültige WhatsApp-Stufe")
-                continue
-            if isinstance(standard, list):
+            elif isinstance(standard, int):
+                try:
+                    neu[k] = int(wert or 0)
+                except (TypeError, ValueError):
+                    raise ValueError(f"{k}: keine Zahl")
+                lo, hi = BEREICHE.get(k, (0, 10000))
+                if not lo <= neu[k] <= hi:
+                    raise ValueError(f"{k}: zwischen {lo} und {hi}")
+            elif isinstance(standard, list):
                 if not isinstance(wert, list):
                     raise ValueError(f"{k} muss eine Liste sein")
-                wert = [str(x) for x in wert if str(x).strip()]
+                neu[k] = [str(x) for x in wert if str(x).strip()]
             else:
-                wert = str(wert or "").strip()
-            neu[k] = wert
+                neu[k] = str(wert or "").strip()
         if neu["benachrichtigen"] and not neu["benachrichtigen"].startswith("notify."):
             raise ValueError("Ungültiger Benachrichtigungsdienst")
         if any(not k.startswith("notify.") for k in neu["kontakte"]):
@@ -190,13 +261,16 @@ class Dienst:
             raise ValueError("Ungültiger Lautsprecher")
         if neu["whatsapp_ich"] and not _wa_gueltig(neu["whatsapp_ich"]):
             raise ValueError("Eigene WhatsApp-Nummer bitte international, z. B. +49171…")
-        tmp = EINSTELLUNGEN_DATEI + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(neu, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, EINSTELLUNGEN_DATEI)
-        self.o.update(neu)
-        _LOGGER.info("Einstellungen gespeichert: %s", json.dumps(neu, ensure_ascii=False))
-        return neu
+        if neu["anruf_modus"] not in ("aus", "ha_sip", "skript"):
+            raise ValueError("Ungültiger Anruf-Modus")
+        for f in UHRZEIT_FELDER:
+            if not UHRZEIT.match(neu[f]):
+                raise ValueError(f"{f}: Uhrzeit bitte als HH:MM")
+        del neu["name"]
+        self.db.person_speichern(pers, name=name, einstellungen=neu)
+        self.ha._zustaende_cache.clear()
+        _LOGGER.info("Einstellungen von %s gespeichert", name)
+        return {"name": name, **neu}
 
     async def auswahllisten(self):
         """Notify-Dienste, Lautsprecher, Personen und TTS-Dienste aus Home Assistant."""
@@ -226,6 +300,8 @@ class Dienst:
 
         notify = []
         whatsapp = False
+        skripte = sorted(({"id": e, "name": n} for e, n in namen.items()
+                          if e.startswith("script.")), key=lambda x: x["name"].lower())
         for domain in await self.ha.dienste():
             if domain.get("domain") == "whatsapp":
                 whatsapp = "send_message" in (domain.get("services") or {})
@@ -249,11 +325,12 @@ class Dienst:
 
         return {
             "notify": notify,
+            "whatsapp": whatsapp,
             "whatsapp_konten": konten,
             "lautsprecher": lautsprecher,
+            "skripte": skripte,
             "personen": sorted(({"id": e, "name": n} for e, n in namen.items()
                                 if e.startswith("person.")), key=lambda x: x["name"].lower()),
-            "whatsapp": whatsapp,
             "tts": sorted(({"id": e, "name": n} for e, n in namen.items()
                            if e.startswith("tts.")), key=lambda x: x["name"].lower()),
         }
@@ -279,7 +356,7 @@ class Dienst:
         heute = jetzt.date()
         tag = str(heute.weekday())
         for eintrag in self.db.plan():
-            if tag not in eintrag["wochentage"]:
+            if tag not in eintrag["wochentage"] or eintrag["person_id"] is None:
                 continue
             geplant = f"{heute.isoformat()}T{eintrag['uhrzeit']}"
             # Nur Einnahmen nach dem Anlegen/Ändern des Planeintrags erinnern
@@ -317,15 +394,15 @@ class Dienst:
             return ", ".join(liste[:-1]) + " und " + liste[-1]
         return liste[0]
 
-    def _anrede(self):
-        name = (self.o.get("name") or "").strip()
-        return f"{name}, " if name else ""
-
     def _panel_url(self):
         # Seitenleisten-Eintrag des Add-ons: Pfad = Slug (z. B. /abc123_medikamente).
-        # Der alte Pfad /hassio/ingress/<slug> führt in der Companion-App zu
-        # „Verbindung wurde getrennt“.
         return f"/{self.addon_slug}"
+
+    def _titel(self, p, geplant, mehrere=None):
+        """Titel der Erinnerung – mit Namen, wenn mehrere Personen eingerichtet sind."""
+        if mehrere is None:
+            mehrere = len(self.db.personen()) > 1
+        return f"💊 Medikamente {self.uhr(geplant)}" + (f" – {p['name']}" if mehrere else "")
 
     # --- Mitteilungen -----------------------------------------------------
 
@@ -336,8 +413,8 @@ class Dienst:
     async def push(self, ziel, titel, text, tag, aktionen=None, kritisch=False,
                    zeitkritisch=True):
         if not ziel:
-            _LOGGER.warning("Keine Mitteilung gesendet – in den Einstellungen ist kein "
-                            "Benachrichtigungsdienst gewählt (%s)", titel)
+            _LOGGER.warning("Keine Mitteilung gesendet – kein Benachrichtigungsdienst gewählt (%s)",
+                            titel)
             return False
         daten = {"tag": tag, "group": "medikamente", "url": self._panel_url(),
                  "clickAction": self._panel_url()}
@@ -362,115 +439,111 @@ class Dienst:
         await self.ha.dienst_sicher("notify", self._notify_dienst(ziel),
                                     {"message": "clear_notification", "data": {"tag": tag}})
 
-    def _aktionen(self, geplant, kontakt=False):
+    def _aktionen(self, p, geplant, kontakt=False):
+        k = f"{p['id']}_{geplant}"
         if kontakt:
-            name = (self.o.get("name") or "").strip()
-            return [(f"MEDI_OKK_{geplant}", f"Für {name} bestätigen" if name else "Bestätigen")]
-        return [(f"MEDI_OK_{geplant}", "✅ Genommen"),
-                (f"MEDI_SPAETER_{geplant}", f"⏰ In {self.o.get('schlummern_minuten', 10)} Min."),
-                (f"MEDI_SKIP_{geplant}", "Auslassen")]
+            return [(f"MEDI_OKK_{k}", f"Für {p['name']} bestätigen")]
+        return [(f"MEDI_OK_{k}", "✅ Genommen"),
+                (f"MEDI_SPAETER_{k}", f"⏰ In {p['schlummern_minuten']} Min."),
+                (f"MEDI_SKIP_{k}", "Auslassen")]
 
     # --- Eskalationsstufen ------------------------------------------------
 
-    def _stufen(self):
-        """Aktive Stufen als Liste (nummer, minuten)."""
-        o = self.o
+    @staticmethod
+    def _stufen(p):
+        """Aktive Stufen einer Person als Liste (nummer, minuten)."""
         stufen = [(1, 0)]
-        if o.get("stufe_kritisch_minuten"):
-            stufen.append((2, int(o["stufe_kritisch_minuten"])))
-        if o.get("stufe_durchsage_minuten") and o.get("durchsage_lautsprecher") \
-                and o.get("tts_entity"):
-            stufen.append((3, int(o["stufe_durchsage_minuten"])))
-        if o.get("stufe_anruf_minuten") and o.get("anruf_modus", "aus") != "aus":
-            stufen.append((4, int(o["stufe_anruf_minuten"])))
-        if o.get("stufe_kontakte_minuten") and (o.get("kontakte") or o.get("whatsapp_kontakte")):
-            stufen.append((5, int(o["stufe_kontakte_minuten"])))
+        if p["stufe_kritisch_minuten"]:
+            stufen.append((2, int(p["stufe_kritisch_minuten"])))
+        if p["stufe_durchsage_minuten"] and p["durchsage_lautsprecher"] and p["tts_entity"]:
+            stufen.append((3, int(p["stufe_durchsage_minuten"])))
+        if p["stufe_anruf_minuten"] and p["anruf_modus"] != "aus":
+            stufen.append((4, int(p["stufe_anruf_minuten"])))
+        if p["stufe_kontakte_minuten"] and (p["kontakte"] or p["whatsapp_kontakte"]):
+            stufen.append((5, int(p["stufe_kontakte_minuten"])))
         return stufen
 
-    async def _stufe_ausfuehren(self, nr, geplant, zeilen):
-        titel = f"💊 Medikamente {self.uhr(geplant)}"
+    async def _stufe_ausfuehren(self, p, nr, geplant, zeilen):
+        titel = self._titel(p, geplant)
         text = self._erinnerungstext(zeilen)
-        tag = f"medi_{geplant}"
-        ziel = self.o.get("benachrichtigen", "")
+        tag = f"medi_{p['id']}_{geplant}"
         if nr == 1:
-            await self.push(ziel, titel, text, tag, self._aktionen(geplant))
+            await self.push(p["benachrichtigen"], titel, text, tag, self._aktionen(p, geplant))
         elif nr == 2:
-            await self.push(ziel, titel, "Noch nicht bestätigt!\n" + text, tag,
-                            self._aktionen(geplant), kritisch=True)
+            await self.push(p["benachrichtigen"], titel, "Noch nicht bestätigt!\n" + text, tag,
+                            self._aktionen(p, geplant), kritisch=True)
         elif nr == 3:
-            await self._durchsage(geplant, zeilen)
+            await self._durchsage(p, geplant, zeilen)
         elif nr == 4:
-            await self._anruf(geplant, zeilen)
+            await self._anruf(p, geplant, zeilen)
         elif nr == 5:
-            await self._kontakte(geplant, zeilen)
-        if nr == int(self.o.get("whatsapp_ich_stufe") or 0) and self.o.get("whatsapp_ich"):
-            await self._whatsapp_ich(geplant, zeilen)
+            await self._kontakte(p, geplant, zeilen)
+        if nr == int(p["whatsapp_ich_stufe"] or 0) and p["whatsapp_ich"]:
+            await self._whatsapp_ich(p, geplant, zeilen)
         await self.ha.event_ausloesen("medikamente_erinnerung", {
-            "geplant": geplant, "stufe": nr, "stufe_name": STUFEN[nr],
+            "person": p["name"], "geplant": geplant, "stufe": nr, "stufe_name": STUFEN[nr],
             "medikamente": self._medikamentliste(zeilen)})
-        _LOGGER.info("Einnahme %s: %s", geplant, STUFEN[nr])
+        _LOGGER.info("%s, Einnahme %s: %s", p["name"], geplant, STUFEN[nr])
 
-    async def _durchsage(self, geplant, zeilen):
-        o = self.o
-        person = (o.get("person") or "").strip()
-        if o.get("durchsage_nur_zuhause") and person:
+    async def _durchsage(self, p, geplant, zeilen):
+        person = (p["person"] or "").strip()
+        if p["durchsage_nur_zuhause"] and person:
             try:
                 if (await self.ha.zustand(person)).get("state") != "home":
                     _LOGGER.info("Durchsage übersprungen – %s ist nicht zu Hause", person)
                     return
             except Exception as e:
                 _LOGGER.warning("Zustand von %s nicht lesbar: %s", person, e)
-        satz = (f"{self._anrede()}es ist Zeit für deine Medikamente von "
+        satz = (f"{p['name']}, es ist Zeit für deine Medikamente von "
                 f"{self.uhr(geplant)} Uhr: {self._gesprochen(zeilen)}. "
                 f"Bitte bestätige die Einnahme.")
-        tts = o.get("tts_entity") or ""
-        sprache = o.get("tts_sprache") or "de-DE"
-        medium = f"media-source://tts/{tts}?message={quote(satz)}&language={quote(sprache)}"
+        sprache = self.o.get("tts_sprache") or "de-DE"
+        medium = (f"media-source://tts/{p['tts_entity']}?message={quote(satz)}"
+                  f"&language={quote(sprache)}")
         await self.ha.dienst_sicher("media_player", "play_media", {
-            "entity_id": o["durchsage_lautsprecher"],
+            "entity_id": p["durchsage_lautsprecher"],
             "media_content_id": medium,
             "media_content_type": "music",
             "announce": True,
         })
 
-    async def _anruf(self, geplant, zeilen):
-        o = self.o
-        satz = (f"Hallo {o.get('name') or ''}. Hier ist Home Assistant. Deine Medikamente von "
+    async def _anruf(self, p, geplant, zeilen):
+        satz = (f"Hallo {p['name']}. Hier ist Home Assistant. Deine Medikamente von "
                 f"{self.uhr(geplant)} Uhr sind noch nicht bestätigt: "
                 f"{self._gesprochen(zeilen)}. Drücke die 1, wenn du sie genommen hast. "
-                f"Drücke die 2, wenn ich dich in {o.get('schlummern_minuten', 10)} "
+                f"Drücke die 2, wenn ich dich in {p['schlummern_minuten']} "
                 f"Minuten noch einmal erinnern soll.")
-        if o.get("anruf_modus") == "skript":
-            skript = (o.get("anruf_skript") or "").strip()
+        if p["anruf_modus"] == "skript":
+            skript = (p["anruf_skript"] or "").strip()
             if not skript:
-                _LOGGER.error("Anruf: kein Skript eingetragen")
+                _LOGGER.error("Anruf: kein Skript eingetragen (%s)", p["name"])
                 return
             await self.ha.dienst_sicher("script", "turn_on", {
                 "entity_id": skript,
                 "variables": {"nachricht": satz, "prioritaet": "critical",
-                              "geplant": geplant,
+                              "person": p["name"], "geplant": geplant,
                               "medikamente": self._medikamentliste(zeilen)}})
             return
-        nummer = (o.get("anruf_nummer") or "").strip()
+        nummer = (p["anruf_nummer"] or "").strip()
         if not nummer:
-            _LOGGER.error("Anruf: keine Nummer eingetragen")
+            _LOGGER.error("Anruf: keine Nummer eingetragen (%s)", p["name"])
             return
 
         def stdin(aktion):
             return {"domain": "hassio", "service": "addon_stdin",
                     "service_data": {"addon": self.addon_slug,
                                      "input": {"aktion": aktion, "geplant": geplant,
-                                               "quelle": "anruf"}}}
+                                               "person": p["id"], "quelle": "anruf"}}}
 
         await self.ha.dienst_sicher("hassio", "addon_stdin", {
-            "addon": o.get("ha_sip_addon") or "c7744bff_ha-sip",
+            "addon": self.o.get("ha_sip_addon") or "c7744bff_ha-sip",
             "input": {
                 "command": "dial",
                 "number": nummer,
                 "ring_timeout": 45,
                 "menu": {
                     "message": satz,
-                    "language": (o.get("tts_sprache") or "de-DE")[:2],
+                    "language": (self.o.get("tts_sprache") or "de-DE")[:2],
                     "timeout": 30,
                     "choices": {
                         "1": {"message": "Danke. Die Einnahme ist bestätigt. Tschüss.",
@@ -482,32 +555,31 @@ class Dienst:
             },
         })
 
-    async def _kontakte(self, geplant, zeilen):
-        name = (self.o.get("name") or "").strip() or "Die Einnahme"
+    async def _kontakte(self, p, geplant, zeilen):
         minuten = int((self.jetzt() - self.lokal(geplant)).total_seconds() // 60)
-        text = (f"{name} hat die Medikamente von {self.uhr(geplant)} Uhr seit {minuten} Min. "
+        text = (f"{p['name']} hat die Medikamente von {self.uhr(geplant)} Uhr seit {minuten} Min. "
                 f"nicht bestätigt:\n" + "\n".join(self._medikamentliste(zeilen)))
-        for kontakt in self.o.get("kontakte") or []:
+        for kontakt in p["kontakte"]:
             await self.push(kontakt, "⚠️ Medikamente nicht bestätigt", text,
-                            f"medi_k_{geplant}", self._aktionen(geplant, kontakt=True),
+                            f"medi_k_{p['id']}_{geplant}", self._aktionen(p, geplant, kontakt=True),
                             kritisch=True)
-        for k in self.o.get("whatsapp_kontakte") or []:
+        for k in p["whatsapp_kontakte"]:
             anrede = f"Hallo {k['name']}, " if k.get("name") else ""
-            await self.whatsapp(
-                k["nummer"], f"⚠️ {anrede}{text}", geplant, rolle="kontakt",
-                hinweis="Antworte mit *genommen*, sobald die Medikamente genommen sind.",
-                knoepfe=[(f"MEDI_OKK_{geplant}", "✅ Genommen")])
+            await self.whatsapp(p, k["nummer"], f"⚠️ {anrede}{text}", geplant, rolle="kontakt",
+                                hinweis="Antworte mit *genommen*, sobald die Medikamente "
+                                        "genommen sind.",
+                                knoepfe=[(f"MEDI_OKK_{p['id']}_{geplant}", "✅ Genommen")])
 
     # --- WhatsApp ---------------------------------------------------------
 
-    async def whatsapp(self, nummer, text, geplant=None, rolle=None, hinweis="", knoepfe=None):
+    async def whatsapp(self, p, nummer, text, geplant=None, rolle=None, hinweis="", knoepfe=None):
         """Sendet über die WhatsApp-Integration (FaserF/ha-whatsapp).
         Mit geplant/rolle wird gemerkt, dass von dieser Nummer eine Antwort kommen darf."""
         nummer = str(nummer).strip()
         if "@g.us" not in nummer:
             nummer = "+" + wa_nummer(nummer)      # „+49 171 …“ → „+49171…“
-        konto = {"account": self.o["whatsapp_konto"]} if self.o.get("whatsapp_konto") else {}
-        if knoepfe and self.o.get("whatsapp_knoepfe"):
+        konto = {"account": p["whatsapp_konto"]} if p.get("whatsapp_konto") else {}
+        if knoepfe and p.get("whatsapp_knoepfe"):
             ok = await self.ha.dienst_sicher("whatsapp", "send_buttons", {
                 **konto, "target": nummer, "message": text, "footer": "Medikamente",
                 "buttons": [{"id": i, "displayText": t} for i, t in knoepfe]})
@@ -518,40 +590,46 @@ class Dienst:
             ok = await self.ha.dienst_sicher("whatsapp", "send_message", {
                 **konto, "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
         if ok and geplant and rolle:
-            self._wa_wartet[wa_nummer(nummer)] = {"geplant": geplant, "rolle": rolle,
-                                                  "ziel": nummer, "zeit": self.jetzt()}
+            self._wa_wartet.setdefault(wa_nummer(nummer), {})[p["id"]] = {
+                "geplant": geplant, "rolle": rolle, "ziel": nummer, "zeit": self.jetzt()}
         return ok
 
-    async def _whatsapp_ich(self, geplant, zeilen):
+    async def _whatsapp_ich(self, p, geplant, zeilen):
         _, nachher, _ = self._essen_hinweise(zeilen)
         text = (f"💊 *Medikamente {self.uhr(geplant)} Uhr*\n"
                 + "\n".join(self._medikamentliste(zeilen))
                 + (f"\nDanach {nachher} Min. nichts essen." if nachher else ""))
-        await self.whatsapp(self.o["whatsapp_ich"], text, geplant, rolle="ich",
+        k = f"{p['id']}_{geplant}"
+        await self.whatsapp(p, p["whatsapp_ich"], text, geplant, rolle="ich",
                             hinweis="Antworte mit *genommen* oder *später*.",
-                            knoepfe=[(f"MEDI_OK_{geplant}", "✅ Genommen"),
-                                     (f"MEDI_SPAETER_{geplant}", "⏰ Später")])
+                            knoepfe=[(f"MEDI_OK_{k}", "✅ Genommen"),
+                                     (f"MEDI_SPAETER_{k}", "⏰ Später")])
 
-    async def _whatsapp_kontakte_info(self, text):
-        for k in self.o.get("whatsapp_kontakte") or []:
-            await self.whatsapp(k["nummer"], text)
+    async def _whatsapp_kontakte_info(self, p, text):
+        for k in p["whatsapp_kontakte"]:
+            await self.whatsapp(p, k["nummer"], text)
 
     async def whatsapp_antwort(self, daten):
         """Antwort aus whatsapp_message_received auswerten."""
         nummer = wa_nummer(daten.get("from"))
-        wartet = self._wa_wartet.get(nummer)
-        if not wartet:
-            return
-        if self.jetzt() - wartet["zeit"] > timedelta(hours=WA_FENSTER_STUNDEN):
-            self._wa_wartet.pop(nummer, None)
+        wartend = self._wa_wartet.get(nummer) or {}
+        jetzt = self.jetzt()
+        for pers in [k for k, w in wartend.items()
+                     if jetzt - w["zeit"] > timedelta(hours=WA_FENSTER_STUNDEN)]:
+            wartend.pop(pers)
+        if not wartend:
             return
         befehl = None
+        pers, wartet = max(wartend.items(), key=lambda x: x[1]["zeit"])   # jüngste Erinnerung
         geplant = wartet["geplant"]
         knopf = str(daten.get("buttonId") or daten.get("selectedId") or "")
         m = AKTION.match(knopf)
         if m:
-            befehl, geplant = ("genommen" if m.group(1) in ("OK", "OKK") else
-                               "spaeter" if m.group(1) == "SPAETER" else None), m.group(2)
+            art, k_pers, k_geplant = m.groups()
+            befehl = "genommen" if art in ("OK", "OKK") else "spaeter" if art == "SPAETER" else None
+            if k_pers and int(k_pers) in wartend:
+                pers, wartet = int(k_pers), wartend[int(k_pers)]
+            geplant = k_geplant
         else:
             inhalt = re.sub(r"[^\wäöüß]", " ", str(daten.get("content") or "").lower()).split()
             if len(inhalt) <= 3:
@@ -561,22 +639,24 @@ class Dienst:
                     befehl = "spaeter"
         if not befehl:
             return
-        if not self.db.termin_offen(geplant):
-            await self.whatsapp(wartet["ziel"], f"Die Medikamente von {self.uhr(geplant)} Uhr "
+        p = self.konfig(pers)
+        if not self.db.termin_offen(pers, geplant):
+            await self.whatsapp(p, wartet["ziel"], f"Die Medikamente von {self.uhr(geplant)} Uhr "
                                                    f"sind bereits erledigt.")
-            self._wa_wartet.pop(nummer, None)
+            wartend.pop(pers, None)
             return
         quelle = "whatsapp" if wartet["rolle"] == "ich" else "kontakt"
         if befehl == "genommen":
-            await self.genommen(geplant, quelle)
-            await self.whatsapp(wartet["ziel"], f"✅ Bestätigt: Medikamente von "
-                                                f"{self.uhr(geplant)} Uhr.")
-            for n in [n for n, w in self._wa_wartet.items() if w["geplant"] == geplant]:
-                self._wa_wartet.pop(n, None)
+            await self.genommen(pers, geplant, quelle)
+            await self.whatsapp(p, wartet["ziel"], f"✅ Bestätigt: Medikamente von {p['name']}, "
+                                                   f"{self.uhr(geplant)} Uhr.")
+            for w in self._wa_wartet.values():
+                if w.get(pers, {}).get("geplant") == geplant:
+                    w.pop(pers, None)
         else:
-            await self.spaeter(geplant, quelle)
-            await self.whatsapp(wartet["ziel"], f"⏰ Ok, ich erinnere in "
-                                                   f"{self.o.get('schlummern_minuten', 10)} Min. noch einmal.")
+            await self.spaeter(pers, geplant, quelle)
+            await self.whatsapp(p, wartet["ziel"], f"⏰ Ok, ich erinnere in "
+                                                   f"{p['schlummern_minuten']} Min. noch einmal.")
 
     # --- Takt -------------------------------------------------------------
 
@@ -593,34 +673,38 @@ class Dienst:
         jetzt = self.jetzt()
         jetzt_t = self.text(jetzt)
         self.einnahmen_erzeugen(jetzt)
+        konfig = {p["id"]: p for p in self.alle_konfig()}
 
-        await self._vorab(jetzt)
+        for p in konfig.values():
+            await self._vorab(p, jetzt)
 
-        # Fällige, offene Einnahmen je Zeitpunkt eskalieren
+        # Fällige, offene Einnahmen je Person und Zeitpunkt eskalieren
         gruppen = {}
         for z in self.db.offene_bis(jetzt_t):
-            gruppen.setdefault(z["geplant"], []).append(z)
-        for geplant, zeilen in gruppen.items():
-            await self._eskalieren(jetzt, geplant, zeilen)
+            gruppen.setdefault((z["person_id"], z["geplant"]), []).append(z)
+        for (pers, geplant), zeilen in gruppen.items():
+            if pers in konfig:
+                await self._eskalieren(konfig[pers], jetzt, geplant, zeilen)
 
         for t in self.db.faellige_termine(jetzt_t):
             self.db.termin_erledigt(t["id"])
-            if self.lokal(t["zeit"]) > jetzt - timedelta(minutes=30):
-                await self.push(self.o.get("benachrichtigen", ""), t["titel"], t["text"],
+            p = konfig.get(t["person_id"])
+            if p and self.lokal(t["zeit"]) > jetzt - timedelta(minutes=30):
+                await self.push(p["benachrichtigen"], t["titel"], t["text"],
                                 f"medi_termin_{t['id']}", zeitkritisch=False)
 
-        await self._vorrat_pruefen(jetzt)
-        await self._tagebuch_abfragen(jetzt)
+        for p in konfig.values():
+            await self._vorrat_pruefen(p, jetzt)
+            await self._tagebuch_abfragen(p, jetzt)
         if jetzt.hour == 3 and jetzt.minute == 0:
             self.db.aufraeumen(self.text(jetzt - timedelta(days=14)))
         await self.sensoren(jetzt)
 
-    async def _eskalieren(self, jetzt, geplant, zeilen):
-        o = self.o
+    async def _eskalieren(self, p, jetzt, geplant, zeilen):
         geplant_dt = self.lokal(geplant)
         # Nach der Höchstdauer als verpasst abschließen
-        if jetzt - geplant_dt >= timedelta(minutes=int(o.get("verpasst_nach_minuten", 120))):
-            await self._verpasst(geplant, zeilen)
+        if jetzt - geplant_dt >= timedelta(minutes=int(p["verpasst_nach_minuten"])):
+            await self._verpasst(p, geplant, zeilen)
             return
 
         start = self.lokal(max(z["start"] or geplant for z in zeilen))
@@ -628,88 +712,92 @@ class Dienst:
             return                      # „Später“ läuft noch
         vergangen = (jetzt - start).total_seconds() / 60
         stufe = min(z["stufe"] for z in zeilen)
-        neu = [nr for nr, minuten in self._stufen() if nr > stufe and vergangen >= minuten]
+        neu = [nr for nr, minuten in self._stufen(p) if nr > stufe and vergangen >= minuten]
         jetzt_t = self.text(jetzt)
         for nr in neu:
-            await self._stufe_ausfuehren(nr, geplant, zeilen)
+            await self._stufe_ausfuehren(p, nr, geplant, zeilen)
         if neu:
             self.db.ausfuehren("UPDATE einnahmen SET stufe = ?, letzte_meldung = ? "
-                               "WHERE geplant = ? AND status = 'offen'",
-                               max(neu), jetzt_t, geplant)
+                               "WHERE geplant = ? AND person_id = ? AND status = 'offen'",
+                               max(neu), jetzt_t, geplant, p["id"])
             return
 
         # Erinnerung wiederholen, solange nichts bestätigt ist
-        wdh = int(o.get("wiederholen_minuten") or 0)
+        wdh = int(p["wiederholen_minuten"] or 0)
         letzte = max((z["letzte_meldung"] for z in zeilen if z["letzte_meldung"]), default=None)
         if wdh and letzte and jetzt - self.lokal(letzte) >= timedelta(minutes=wdh):
             kritisch = stufe >= 2
             text = self._erinnerungstext(zeilen)
             if kritisch:
                 text = "Noch nicht bestätigt!\n" + text
-            await self.push(o.get("benachrichtigen", ""), f"💊 Medikamente {self.uhr(geplant)}", text,
-                            f"medi_{geplant}", self._aktionen(geplant), kritisch=kritisch)
+            await self.push(p["benachrichtigen"], self._titel(p, geplant), text,
+                            f"medi_{p['id']}_{geplant}", self._aktionen(p, geplant),
+                            kritisch=kritisch)
             self.db.ausfuehren("UPDATE einnahmen SET letzte_meldung = ? "
-                               "WHERE geplant = ? AND status = 'offen'", jetzt_t, geplant)
+                               "WHERE geplant = ? AND person_id = ? AND status = 'offen'",
+                               jetzt_t, geplant, p["id"])
 
-    async def _verpasst(self, geplant, zeilen):
+    async def _verpasst(self, p, geplant, zeilen):
         self.db.ausfuehren("UPDATE einnahmen SET status = 'verpasst' "
-                           "WHERE geplant = ? AND status = 'offen'", geplant)
-        await self._mitteilungen_loeschen(geplant, zeilen)
-        await self.push(self.o.get("benachrichtigen", ""), f"Medikamente {self.uhr(geplant)} verpasst",
+                           "WHERE geplant = ? AND person_id = ? AND status = 'offen'",
+                           geplant, p["id"])
+        await self._mitteilungen_loeschen(p, geplant, zeilen)
+        await self.push(p["benachrichtigen"],
+                        self._titel(p, geplant).replace("💊 ", "") + " verpasst",
                         "Nicht bestätigt – als verpasst eingetragen. Bei Unsicherheit, ob "
                         "nachgenommen werden soll, bitte an den ärztlichen Plan halten.\n"
                         + "\n".join(self._medikamentliste(zeilen)),
-                        f"medi_{geplant}", zeitkritisch=False)
+                        f"medi_{p['id']}_{geplant}", zeitkritisch=False)
         if max(z["stufe"] for z in zeilen) >= 5:
-            name = (self.o.get("name") or "").strip() or "Die Einnahme"
             await self._whatsapp_kontakte_info(
-                f"❌ {name}: Medikamente von {self.uhr(geplant)} Uhr wurden nicht bestätigt "
-                f"und sind als verpasst eingetragen.")
+                p, f"❌ {p['name']}: Medikamente von {self.uhr(geplant)} Uhr wurden nicht "
+                   f"bestätigt und sind als verpasst eingetragen.")
         await self.ha.event_ausloesen("medikamente_verpasst", {
-            "geplant": geplant, "medikamente": self._medikamentliste(zeilen)})
-        _LOGGER.warning("Einnahme %s als verpasst eingetragen", geplant)
+            "person": p["name"], "geplant": geplant, "medikamente": self._medikamentliste(zeilen)})
+        _LOGGER.warning("%s: Einnahme %s als verpasst eingetragen", p["name"], geplant)
 
-    async def _mitteilungen_loeschen(self, geplant, zeilen):
-        await self.push_loeschen(self.o.get("benachrichtigen", ""), f"medi_{geplant}")
+    async def _mitteilungen_loeschen(self, p, geplant, zeilen):
+        await self.push_loeschen(p["benachrichtigen"], f"medi_{p['id']}_{geplant}")
         if max(z["stufe"] for z in zeilen) >= 5:
-            for kontakt in self.o.get("kontakte") or []:
-                await self.push_loeschen(kontakt, f"medi_k_{geplant}")
+            for kontakt in p["kontakte"]:
+                await self.push_loeschen(kontakt, f"medi_k_{p['id']}_{geplant}")
 
-    async def _vorab(self, jetzt):
+    async def _vorab(self, p, jetzt):
         """Hinweis vor der Einnahme, ab wann nichts mehr gegessen werden soll."""
-        if not self.o.get("vorab_erinnerung"):
+        if not p["vorab_erinnerung"]:
             return
         bis = self.text(jetzt + timedelta(hours=3))
         gruppen = {}
-        for z in self.db.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant > ? "
-                              "AND geplant <= ?", self.text(jetzt), bis):
+        for z in self.db.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND person_id = ? "
+                              "AND geplant > ? AND geplant <= ?", p["id"], self.text(jetzt), bis):
             gruppen.setdefault(z["geplant"], []).append(z)
         for geplant, zeilen in gruppen.items():
             vorher, _, _ = self._essen_hinweise(zeilen)
             if not vorher:
                 continue
             zeitpunkt = self.lokal(geplant) - timedelta(minutes=vorher)
-            schluessel = f"vorab_{geplant}"
+            schluessel = f"p{p['id']}_vorab_{geplant}"
             if zeitpunkt <= jetzt < zeitpunkt + timedelta(minutes=10) \
                     and not self.db.schon_gesendet(schluessel):
                 self.db.als_gesendet(schluessel, self.text(jetzt))
-                await self.push(self.o.get("benachrichtigen", ""), "🍽️ Jetzt nichts mehr essen",
+                await self.push(p["benachrichtigen"], "🍽️ Jetzt nichts mehr essen",
                                 f"Um {self.uhr(geplant)} Uhr sind die Medikamente dran:\n"
                                 + "\n".join(self._medikamentliste(zeilen)),
-                                f"medi_vorab_{geplant}", zeitkritisch=False)
+                                f"medi_vorab_{p['id']}_{geplant}", zeitkritisch=False)
 
     # --- Bestätigen -------------------------------------------------------
 
-    async def genommen(self, geplant=None, quelle="web"):
+    async def genommen(self, pers, geplant=None, quelle="web"):
         """Bestätigt die Einnahme zu einem Zeitpunkt – ohne Angabe alle fälligen."""
         async with self.sperre:
+            p = self.konfig(pers)
             jetzt = self.jetzt()
             jetzt_t = self.text(jetzt)
             if geplant:
-                zeilen = self.db.termin_offen(geplant)
+                zeilen = self.db.termin_offen(pers, geplant)
             else:
                 # alles Fällige plus das, was in den nächsten 30 Minuten ansteht
-                zeilen = self.db.offene_bis(self.text(jetzt + timedelta(minutes=30)))
+                zeilen = self.db.offene_bis(self.text(jetzt + timedelta(minutes=30)), pers)
             if not zeilen:
                 return 0
             gruppen = {}
@@ -720,36 +808,36 @@ class Dienst:
                     self.db.ausfuehren("UPDATE einnahmen SET status = 'genommen', zeitpunkt = ?, "
                                        "quelle = ? WHERE id = ?", jetzt_t, quelle, z["id"])
                     self.db.vorrat_aendern(z["medikament_id"], -float(z["menge"]))
-                await self._mitteilungen_loeschen(g, gz)
+                await self._mitteilungen_loeschen(p, g, gz)
                 _, nachher, _ = self._essen_hinweise(gz)
                 if nachher:
-                    self.db.termin_anlegen(self.text(jetzt + timedelta(minutes=nachher)), "essen",
-                                           "🍽️ Essen wieder möglich",
+                    self.db.termin_anlegen(pers, self.text(jetzt + timedelta(minutes=nachher)),
+                                           "essen", "🍽️ Essen wieder möglich",
                                            f"Die Medikamente von {self.uhr(g)} Uhr hast du vor "
                                            f"{nachher} Min. genommen.")
                 if max(z["stufe"] for z in gz) >= 5:
-                    name = (self.o.get("name") or "").strip() or "Die Einnahme"
-                    for kontakt in self.o.get("kontakte") or []:
+                    for kontakt in p["kontakte"]:
                         await self.push(kontakt, "✅ Medikamente genommen",
-                                        f"{name}: Medikamente von {self.uhr(g)} Uhr bestätigt.",
-                                        f"medi_k_ok_{g}", zeitkritisch=False)
+                                        f"{p['name']}: Medikamente von {self.uhr(g)} Uhr bestätigt.",
+                                        f"medi_k_ok_{pers}_{g}", zeitkritisch=False)
                     if quelle != "kontakt":
                         await self._whatsapp_kontakte_info(
-                            f"✅ {name}: Medikamente von {self.uhr(g)} Uhr bestätigt.")
+                            p, f"✅ {p['name']}: Medikamente von {self.uhr(g)} Uhr bestätigt.")
                 await self.ha.event_ausloesen("medikamente_genommen", {
-                    "geplant": g, "quelle": quelle,
+                    "person": p["name"], "geplant": g, "quelle": quelle,
                     "verspaetung_minuten": int((jetzt - self.lokal(g)).total_seconds() // 60),
                     "medikamente": self._medikamentliste(gz)})
-                _LOGGER.info("Einnahme %s bestätigt (%s)", g, quelle)
+                _LOGGER.info("%s: Einnahme %s bestätigt (%s)", p["name"], g, quelle)
             await self.sensoren(jetzt, erzwingen=True)
             return len(zeilen)
 
-    async def einzeln(self, einnahme_id, status, quelle="web"):
+    async def einzeln(self, pers, einnahme_id, status, quelle="web"):
         """Status einer einzelnen Einnahme setzen (genommen / ausgelassen / offen)."""
         async with self.sperre:
-            z = self.db.eine("SELECT * FROM einnahmen WHERE id = ?", einnahme_id)
+            z = self.db.einnahme(einnahme_id, pers)
             if not z:
                 raise ValueError("Einnahme nicht gefunden")
+            p = self.konfig(pers)
             jetzt = self.jetzt()
             alt = z["status"]
             if status == alt:
@@ -764,115 +852,114 @@ class Dienst:
                 self.db.ausfuehren("UPDATE einnahmen SET status = 'offen', zeitpunkt = NULL, "
                                    "quelle = ?, stufe = 0, letzte_meldung = NULL, start = ? "
                                    "WHERE id = ?", quelle, self.text(jetzt), einnahme_id)
-                _LOGGER.info("Einnahme %s (%s) wieder offen (%s)", z["geplant"], z["name"], quelle)
             else:
                 self.db.ausfuehren("UPDATE einnahmen SET status = ?, zeitpunkt = ?, quelle = ? "
                                    "WHERE id = ?", status, self.text(jetzt), quelle, einnahme_id)
-                _LOGGER.info("Einnahme %s (%s): %s (%s)", z["geplant"], z["name"], status, quelle)
-            if z["geplant"] and not self.db.termin_offen(z["geplant"]):
-                await self._mitteilungen_loeschen(z["geplant"], [z])
+            _LOGGER.info("%s: Einnahme %s (%s) → %s (%s)", p["name"], z["geplant"], z["name"],
+                         status, quelle)
+            if z["geplant"] and not self.db.termin_offen(pers, z["geplant"]):
+                await self._mitteilungen_loeschen(p, z["geplant"], [z])
             await self.sensoren(jetzt, erzwingen=True)
 
-    async def spaeter(self, geplant=None, quelle="web"):
+    async def spaeter(self, pers, geplant=None, quelle="web"):
         async with self.sperre:
+            p = self.konfig(pers)
             jetzt = self.jetzt()
-            minuten = int(self.o.get("schlummern_minuten") or 10)
+            minuten = int(p["schlummern_minuten"])
             start = self.text(jetzt + timedelta(minutes=minuten))
             if geplant:
-                zeilen = self.db.termin_offen(geplant)
+                zeilen = self.db.termin_offen(pers, geplant)
             else:
-                zeilen = self.db.offene_bis(self.text(jetzt))
+                zeilen = self.db.offene_bis(self.text(jetzt), pers)
             for g in {z["geplant"] for z in zeilen}:
                 self.db.ausfuehren("UPDATE einnahmen SET start = ?, stufe = 0, "
-                                   "letzte_meldung = NULL WHERE geplant = ? AND status = 'offen'",
-                                   start, g)
-                await self._mitteilungen_loeschen(g, [z for z in zeilen if z["geplant"] == g])
-                _LOGGER.info("Einnahme %s: später erinnern (%d Min., %s)", g, minuten, quelle)
+                                   "letzte_meldung = NULL WHERE geplant = ? AND person_id = ? "
+                                   "AND status = 'offen'", start, g, pers)
+                await self._mitteilungen_loeschen(p, g, [z for z in zeilen if z["geplant"] == g])
+                _LOGGER.info("%s: Einnahme %s später erinnern (%d Min., %s)",
+                             p["name"], g, minuten, quelle)
             return len(zeilen)
 
-    async def auslassen(self, geplant, quelle="web"):
+    async def auslassen(self, pers, geplant, quelle="web"):
         async with self.sperre:
-            zeilen = self.db.termin_offen(geplant)
+            p = self.konfig(pers)
+            zeilen = self.db.termin_offen(pers, geplant)
             self.db.ausfuehren("UPDATE einnahmen SET status = 'ausgelassen', zeitpunkt = ?, "
-                               "quelle = ? WHERE geplant = ? AND status = 'offen'",
-                               self.text(self.jetzt()), quelle, geplant)
+                               "quelle = ? WHERE geplant = ? AND person_id = ? AND status = 'offen'",
+                               self.text(self.jetzt()), quelle, geplant, pers)
             if zeilen:
-                await self._mitteilungen_loeschen(geplant, zeilen)
+                await self._mitteilungen_loeschen(p, geplant, zeilen)
                 await self.ha.event_ausloesen("medikamente_ausgelassen", {
-                    "geplant": geplant, "medikamente": self._medikamentliste(zeilen)})
+                    "person": p["name"], "geplant": geplant,
+                    "medikamente": self._medikamentliste(zeilen)})
             return len(zeilen)
 
-    async def zusaetzlich(self, medikament_id, menge, notiz="", quelle="web"):
+    async def zusaetzlich(self, pers, medikament_id, menge, notiz="", quelle="web"):
         """Einnahme außerhalb des Plans (z. B. Bedarfsdosis)."""
-        m = self.db.medikament(medikament_id)
+        m = self.db.medikament(medikament_id, pers)
         if not m:
             raise ValueError("Medikament nicht gefunden")
+        p = self.konfig(pers)
         async with self.sperre:
             jetzt = self.text(self.jetzt())
             self.db.ausfuehren(
                 "INSERT INTO einnahmen (geplant, plan_id, medikament_id, name, menge, einheit, "
-                "status, zeitpunkt, quelle) VALUES (NULL, NULL, ?, ?, ?, ?, 'genommen', ?, ?)",
+                "status, zeitpunkt, quelle, person_id) "
+                "VALUES (NULL, NULL, ?, ?, ?, ?, 'genommen', ?, ?, ?)",
                 medikament_id, (m["name"] + " " + m["staerke"]).strip(), menge, m["einheit"],
-                jetzt, quelle)
+                jetzt, quelle, pers)
             self.db.vorrat_aendern(medikament_id, -float(menge))
             if notiz:
-                self.db.tagebuch_eintragen(jetzt, "notiz", f"Zusätzlich {m['name']}: {notiz}")
+                self.db.tagebuch_eintragen(pers, jetzt, "notiz", f"Zusätzlich {m['name']}: {notiz}")
         await self.ha.event_ausloesen("medikamente_genommen", {
-            "geplant": None, "quelle": quelle, "zusaetzlich": True,
+            "person": p["name"], "geplant": None, "quelle": quelle, "zusaetzlich": True,
             "medikamente": [f"{menge_text(menge, m['einheit'])} {m['name']}"]})
 
-    async def tagebuch(self, zustand, notiz="", quelle="web"):
+    async def tagebuch(self, pers, zustand, notiz="", quelle="web"):
         if zustand not in ZUSTAENDE and zustand != "notiz":
             raise ValueError(f"Unbekannter Zustand: {zustand}")
+        p = self.konfig(pers)
         jetzt = self.jetzt()
-        self.db.tagebuch_eintragen(self.text(jetzt), zustand, notiz)
-        await self.ha.event_ausloesen("medikamente_tagebuch",
-                                      {"zustand": zustand, "notiz": notiz, "quelle": quelle})
-        await self.push_loeschen(self.o.get("benachrichtigen", ""), "medi_tagebuch")
+        self.db.tagebuch_eintragen(pers, self.text(jetzt), zustand, notiz)
+        await self.ha.event_ausloesen("medikamente_tagebuch", {
+            "person": p["name"], "zustand": zustand, "notiz": notiz, "quelle": quelle})
+        await self.push_loeschen(p["benachrichtigen"], f"medi_tagebuch_{pers}")
         await self.sensoren(jetzt, erzwingen=True)
 
     # --- Zurücksetzen -----------------------------------------------------
 
-    async def zuruecksetzen(self, alles=False, vorrat_zurueck=True):
-        """Löscht Einnahmen, Tagebuch und Merker (z. B. nach Tests).
-        alles=True löscht zusätzlich Medikamente und Plan."""
+    async def zuruecksetzen(self, pers, alles=False, vorrat_zurueck=True):
+        """Löscht Einnahmen, Tagebuch und Merker einer Person (z. B. nach Tests).
+        alles=True löscht zusätzlich ihre Medikamente und ihren Plan."""
         async with self.sperre:
+            p = self.konfig(pers)
             jetzt = self.jetzt()
-            offen = self.db.alle("SELECT * FROM einnahmen WHERE status = 'offen' "
-                                 "AND geplant <= ?", self.text(jetzt))
             gruppen = {}
-            for z in offen:
+            for z in self.db.offene_bis(self.text(jetzt), pers):
                 gruppen.setdefault(z["geplant"], []).append(z)
             for g, zeilen in gruppen.items():
-                await self._mitteilungen_loeschen(g, zeilen)
-
-            zurueck = 0
+                await self._mitteilungen_loeschen(p, g, zeilen)
             if vorrat_zurueck and not alles:
                 for z in self.db.alle("SELECT medikament_id, SUM(menge) AS summe FROM einnahmen "
-                                      "WHERE status = 'genommen' GROUP BY medikament_id"):
+                                      "WHERE status = 'genommen' AND person_id = ? "
+                                      "GROUP BY medikament_id", pers):
                     self.db.vorrat_aendern(z["medikament_id"], float(z["summe"]))
-                    zurueck += 1
-
-            anzahl = {
-                "einnahmen": self.db.ausfuehren("DELETE FROM einnahmen"),
-                "tagebuch": self.db.ausfuehren("DELETE FROM tagebuch"),
-            }
-            self.db.ausfuehren("DELETE FROM termine")
-            self.db.ausfuehren("DELETE FROM gesendet")
-            if alles:
-                anzahl["plan"] = self.db.ausfuehren("DELETE FROM plan")
-                anzahl["medikamente"] = self.db.ausfuehren("DELETE FROM medikamente")
-            else:
-                # Sonst würden die heutigen, schon vergangenen Zeiten sofort neu erinnert
-                self.db.ausfuehren("UPDATE plan SET erstellt = ?", self.text(jetzt))
-            self._wa_wartet.clear()
+            anzahl = self.db.person_zuruecksetzen(pers, alles, self.text(jetzt))
+            for w in self._wa_wartet.values():
+                w.pop(pers, None)
             self.ha._zustaende_cache.clear()
-            _LOGGER.warning("Daten zurückgesetzt (%s): %s, Vorrat zurückgebucht für %d Medikamente",
-                            "alles" if alles else "Verlauf", anzahl, zurueck)
+            _LOGGER.warning("%s: Daten zurückgesetzt (%s): %s", p["name"],
+                            "alles" if alles else "Verlauf", anzahl)
         await self.sensoren(erzwingen=True)
         return anzahl
 
     # --- Ereignisse aus HA ------------------------------------------------
+
+    def _person_aus_aktion(self, kennung):
+        if kennung:
+            return int(kennung)
+        personen = self.db.personen()            # ältere Mitteilung ohne Person
+        return personen[0]["id"] if personen else None
 
     async def ereignis(self, typ, daten):
         if typ == "whatsapp_message_received":
@@ -883,32 +970,37 @@ class Dienst:
         aktion = str(daten.get("action") or "")
         m = AKTION.match(aktion)
         if m:
-            art, geplant = m.groups()
+            art, kennung, geplant = m.groups()
+            pers = self._person_aus_aktion(kennung)
+            if pers is None or not self.db.person(pers):
+                return
             if art in ("OK", "OKK"):
-                await self.genommen(geplant, "push" if art == "OK" else "kontakt")
+                await self.genommen(pers, geplant, "push" if art == "OK" else "kontakt")
             elif art == "SPAETER":
-                await self.spaeter(geplant, "push")
+                await self.spaeter(pers, geplant, "push")
             elif art == "SKIP":
-                await self.auslassen(geplant, "push")
+                await self.auslassen(pers, geplant, "push")
             return
         m = AKTION_TAGEBUCH.match(aktion)
         if m:
-            await self.tagebuch(m.group(1), quelle="push")
+            pers = self._person_aus_aktion(m.group(1))
+            if pers is not None and self.db.person(pers):
+                await self.tagebuch(pers, m.group(2), quelle="push")
 
     # --- Vorrat -----------------------------------------------------------
 
-    def verbrauch_pro_tag(self):
+    def verbrauch_pro_tag(self, pers):
         verbrauch = {}
-        for p in self.db.plan():
+        for p in self.db.plan(pers):
             tage = len(set(p["wochentage"]) & set("0123456"))
             verbrauch[p["medikament_id"]] = verbrauch.get(p["medikament_id"], 0) \
                 + float(p["menge"]) * tage / 7
         return verbrauch
 
-    def vorrat_uebersicht(self):
-        verbrauch = self.verbrauch_pro_tag()
+    def vorrat_uebersicht(self, pers):
+        verbrauch = self.verbrauch_pro_tag(pers)
         liste = []
-        for m in self.db.medikamente(nur_aktive=True):
+        for m in self.db.medikamente(pers, nur_aktive=True):
             pro_tag = verbrauch.get(m["id"], 0)
             reichweite = None
             if m["vorrat"] is not None and pro_tag > 0:
@@ -918,15 +1010,15 @@ class Dienst:
                           if reichweite is not None else None})
         return liste
 
-    async def _vorrat_pruefen(self, jetzt):
-        grenze = int(self.o.get("vorrat_warnung_tage") or 0)
+    async def _vorrat_pruefen(self, p, jetzt):
+        grenze = int(p["vorrat_warnung_tage"] or 0)
         if not grenze:
             return
-        uhrzeit = self.o.get("vorrat_uhrzeit") or "09:00"
-        schluessel = f"vorrat_{jetzt.date().isoformat()}"
+        uhrzeit = p["vorrat_uhrzeit"] or "09:00"
+        schluessel = f"p{p['id']}_vorrat_{jetzt.date().isoformat()}"
         if jetzt.strftime("%H:%M") < uhrzeit or self.db.schon_gesendet(schluessel):
             return
-        knapp = [v for v in self.vorrat_uebersicht()
+        knapp = [v for v in self.vorrat_uebersicht(p["id"])
                  if v["reichweite"] is not None and v["reichweite"] <= grenze]
         self.db.als_gesendet(schluessel, self.text(jetzt))
         # Nur innerhalb einer Stunde nach der Uhrzeit melden (nicht nach Neustart am Abend)
@@ -935,44 +1027,44 @@ class Dienst:
         zeilen = [f"{v['name']} {v['staerke']}".strip()
                   + f": noch {zahl(v['vorrat'])} {einheit_plural(v['einheit'], v['vorrat'])}"
                   f" (≈ {int(v['reichweite'])} Tage)" for v in knapp]
-        await self.push(self.o.get("benachrichtigen", ""), "📦 Medikamente nachbestellen",
-                        "\n".join(zeilen), "medi_vorrat", zeitkritisch=False)
+        await self.push(p["benachrichtigen"], "📦 Medikamente nachbestellen",
+                        "\n".join(zeilen), f"medi_vorrat_{p['id']}", zeitkritisch=False)
         await self.ha.event_ausloesen("medikamente_vorrat_niedrig", {
+            "person": p["name"],
             "medikamente": [{"name": v["name"], "vorrat": v["vorrat"],
                              "reichweite_tage": v["reichweite"]} for v in knapp]})
 
     # --- Tagebuch-Abfrage -------------------------------------------------
 
-    async def _tagebuch_abfragen(self, jetzt):
-        stunden = int(self.o.get("tagebuch_abfrage_stunden") or 0)
+    async def _tagebuch_abfragen(self, p, jetzt):
+        stunden = int(p["tagebuch_abfrage_stunden"] or 0)
         if not stunden:
             return
-        von = self.o.get("tagebuch_von") or "08:00"
-        bis = self.o.get("tagebuch_bis") or "21:00"
-        h, m = (int(x) for x in von.split(":"))
+        h, m = (int(x) for x in (p["tagebuch_von"] or "08:00").split(":"))
+        bis = p["tagebuch_bis"] or "21:00"
         zeit = jetzt.replace(hour=h, minute=m, second=0)
         while zeit.strftime("%H:%M") <= bis and zeit.date() == jetzt.date():
             if zeit <= jetzt < zeit + timedelta(minutes=5):
-                schluessel = f"tb_{self.text(zeit)}"
+                schluessel = f"p{p['id']}_tb_{self.text(zeit)}"
                 if not self.db.schon_gesendet(schluessel):
                     self.db.als_gesendet(schluessel, self.text(jetzt))
-                    await self.push(self.o.get("benachrichtigen", ""), "Wie geht es dir gerade?",
+                    await self.push(p["benachrichtigen"], "Wie geht es dir gerade?",
                                     "Beweglichkeit fürs Tagebuch eintragen",
-                                    "medi_tagebuch",
-                                    [("MEDI_TB_on", "🟢 ON – gut beweglich"),
-                                     ("MEDI_TB_off", "🔴 OFF – unbeweglich"),
-                                     ("MEDI_TB_dyskinesie", "🟠 Überbewegungen")],
+                                    f"medi_tagebuch_{p['id']}",
+                                    [(f"MEDI_TB_{p['id']}_on", "🟢 ON – gut beweglich"),
+                                     (f"MEDI_TB_{p['id']}_off", "🔴 OFF – unbeweglich"),
+                                     (f"MEDI_TB_{p['id']}_dyskinesie", "🟠 Überbewegungen")],
                                     zeitkritisch=False)
                 break
             zeit += timedelta(hours=stunden)
 
     # --- Übersicht & Sensoren ---------------------------------------------
 
-    def heute(self):
+    def heute(self, pers):
         jetzt = self.jetzt()
         tag = jetzt.date().isoformat()
         morgen = (jetzt.date() + timedelta(days=1)).isoformat()
-        zeilen = self.db.einnahmen_zeitraum(tag, morgen)
+        zeilen = self.db.einnahmen_zeitraum(pers, tag, morgen)
         gruppen = []
         for z in zeilen:
             schluessel = z["geplant"] or z["zeitpunkt"]
@@ -986,20 +1078,20 @@ class Dienst:
             g["faellig"] = g["geplant"] is not None and g["geplant"] <= self.text(jetzt)[:16] \
                 and g["status"] == "offen"
             if g["geplant"]:
-                _, nachher, hinweise = self._essen_hinweise(g["einnahmen"])
-                vorher, _, _ = self._essen_hinweise(g["einnahmen"])
+                vorher, nachher, hinweise = self._essen_hinweise(g["einnahmen"])
                 g["essen_vorher"], g["essen_nachher"], g["hinweise"] = vorher, nachher, hinweise
         return gruppen
 
-    def naechste(self, jetzt):
-        z = self.db.eine("SELECT geplant FROM einnahmen WHERE status = 'offen' "
-                         "ORDER BY geplant LIMIT 1")
+    def naechste(self, pers, jetzt):
+        z = self.db.eine("SELECT geplant FROM einnahmen WHERE status = 'offen' AND person_id = ? "
+                         "ORDER BY geplant LIMIT 1", pers)
         if z:
-            return z["geplant"], self.db.termin_offen(z["geplant"])
+            return z["geplant"], self.db.termin_offen(pers, z["geplant"])
         # nächster Planeintrag ab morgen (falls heute alles erledigt)
+        plan = self.db.plan(pers)
         for tage in range(1, 8):
             tag = jetzt.date() + timedelta(days=tage)
-            eintraege = [p for p in self.db.plan() if str(tag.weekday()) in p["wochentage"]]
+            eintraege = [p for p in plan if str(tag.weekday()) in p["wochentage"]]
             if eintraege:
                 erste = min(p["uhrzeit"] for p in eintraege)
                 zeilen = [{"menge": p["menge"], "einheit": p["einheit"],
@@ -1015,46 +1107,50 @@ class Dienst:
         if erzwingen or jetzt.replace(tzinfo=None) - self._sensor_auffrischen > timedelta(minutes=5):
             self.ha._zustaende_cache.clear()
             self._sensor_auffrischen = jetzt.replace(tzinfo=None)
+        for person in self.db.personen():
+            await self._sensoren_person(person, jetzt)
 
-        geplant, zeilen = self.naechste(jetzt)
-        await self.ha.zustand_setzen("sensor.medikamente_naechste_einnahme",
+    async def _sensoren_person(self, person, jetzt):
+        pers, name = person["id"], person["name"]
+        ps = slug(name)
+        geplant, zeilen = self.naechste(pers, jetzt)
+        await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_naechste_einnahme",
                                      self.lokal(geplant).isoformat() if geplant else "unknown", {
-            "friendly_name": "Nächste Medikamenteneinnahme",
+            "friendly_name": f"{name}: nächste Medikamenteneinnahme",
             "device_class": "timestamp", "icon": "mdi:pill-multiple",
             "medikamente": self._medikamentliste(zeilen) if zeilen else []})
 
-        jetzt_t = self.text(jetzt)
-        offen = self.db.offene_bis(jetzt_t)
-        await self.ha.zustand_setzen("sensor.medikamente_offen", len(offen), {
-            "friendly_name": "Offene Medikamenteneinnahmen", "icon": "mdi:pill-off",
+        offen = self.db.offene_bis(self.text(jetzt), pers)
+        await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_offen", len(offen), {
+            "friendly_name": f"{name}: offene Medikamenteneinnahmen", "icon": "mdi:pill-off",
             "seit": self.lokal(offen[0]["geplant"]).isoformat() if offen else None,
             "stufe": STUFEN.get(max((z["stufe"] for z in offen), default=0), "–"),
             "medikamente": self._medikamentliste(offen)})
 
         tag = jetzt.date().isoformat()
-        heute = [z for z in self.db.einnahmen_zeitraum(tag, tag + "T99") if z["geplant"]]
+        heute = [z for z in self.db.einnahmen_zeitraum(pers, tag, tag + "T99") if z["geplant"]]
         genommen = sum(1 for z in heute if z["status"] == "genommen")
-        await self.ha.zustand_setzen("sensor.medikamente_heute", genommen, {
-            "friendly_name": "Medikamente heute genommen", "icon": "mdi:check-all",
+        await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_heute", genommen, {
+            "friendly_name": f"{name}: Medikamente heute genommen", "icon": "mdi:check-all",
             "geplant": len(heute), "unit_of_measurement": f"/ {len(heute)}",
             "ausgelassen": sum(1 for z in heute if z["status"] == "ausgelassen"),
             "verpasst": sum(1 for z in heute if z["status"] == "verpasst")})
 
-        for v in self.vorrat_uebersicht():
+        for v in self.vorrat_uebersicht(pers):
             if v["vorrat"] is None:
                 continue
             await self.ha.zustand_setzen(
-                f"sensor.medikament_{slug(v['name'] + ' ' + v['staerke'])}_vorrat",
+                f"sensor.medikament_{ps}_{slug(v['name'] + ' ' + v['staerke'])}_vorrat",
                 f"{round(float(v['vorrat']), 2):g}", {
-                    "friendly_name": f"Vorrat {v['name']} {v['staerke']}".strip(),
+                    "friendly_name": f"{name}: Vorrat {v['name']} {v['staerke']}".strip(),
                     "icon": "mdi:pill", "unit_of_measurement": v["einheit"],
                     "state_class": "measurement",
                     "reichweite_tage": v["reichweite"], "leer_am": v["leer_am"]})
 
-        letzter = self.db.letzter_tagebucheintrag()
-        if letzter and letzter["zustand"] != "notiz":
-            await self.ha.zustand_setzen("sensor.medikamente_beweglichkeit", letzter["zustand"], {
-                "friendly_name": "Beweglichkeit (Tagebuch)", "icon": "mdi:walk",
+        letzter = self.db.letzter_tagebucheintrag(pers)
+        if letzter:
+            await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_beweglichkeit", letzter["zustand"], {
+                "friendly_name": f"{name}: Beweglichkeit (Tagebuch)", "icon": "mdi:walk",
                 "bezeichnung": ZUSTAENDE.get(letzter["zustand"]),
                 "eingetragen": self.lokal(letzter["zeit"]).isoformat()})
 

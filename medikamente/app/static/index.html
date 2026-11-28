@@ -98,6 +98,20 @@
   <h1 id="titel">Medikamente</h1>
   <div class="datum" id="datum"></div>
 
+  <!-- ================= PROFIL ================= -->
+  <section data-seite="profil" hidden>
+    <div class="karte">
+      <h2 id="pfGruss">Willkommen!</h2>
+      <div class="info">Jede Person führt hier ihren eigenen Medikamentenplan. Was du einträgst, sieht nur dein Home-Assistant-Benutzer.</div>
+      <div id="pfFrei"></div>
+      <label class="feld" style="margin-top:12px">Dein Name
+        <input type="text" id="pfName">
+      </label>
+      <button class="primaer gross" id="pfAnlegen">Eigenes Profil anlegen</button>
+      <div class="meldung" id="pfMeldung"></div>
+    </div>
+  </section>
+
   <!-- ================= HEUTE ================= -->
   <section data-seite="heute">
     <div id="faelligKarte"></div>
@@ -208,6 +222,13 @@
   <!-- ================= EINSTELLUNGEN ================= -->
   <section data-seite="einstellungen" hidden>
     <div class="karte">
+      <h2>Profil</h2>
+      <label class="feld">Name (für Ansagen, Anrufe und Kontakte)
+        <input type="text" id="eName">
+      </label>
+      <div class="info" id="eBenutzer"></div>
+    </div>
+    <div class="karte">
       <h2>Mitteilungen</h2>
       <label class="feld">Erinnerungen an
         <select id="eNotify"></select>
@@ -259,13 +280,68 @@
       </label>
       <div class="info">Bestätigen per Antwort <b>genommen</b> (oder <b>später</b>). Hinweis: Ist die Integration mit deinem eigenen WhatsApp-Konto verknüpft, klingeln Nachrichten an dich selbst nicht – dann lieber nur für Kontakte nutzen.</div>
     </div>
+    <div class="karte">
+      <h2>Eskalation</h2>
+      <div class="info">Minuten ab der geplanten Zeit, bis die nächste Stufe greift. 0 = Stufe aus.</div>
+      <div class="reihe" style="margin-top:8px">
+        <label class="feld">Kritischer Push nach <input type="number" min="0" max="240" id="sKritisch"></label>
+        <label class="feld">Wiederholen alle <input type="number" min="0" max="120" id="sWiederholen"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld">Durchsage nach <input type="number" min="0" max="240" id="sDurchsage"></label>
+        <label class="feld">Kontakte nach <input type="number" min="0" max="240" id="sKontakte"></label>
+      </div>
+      <label class="feld" style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="sNurZuhause" style="width:22px;height:22px;min-height:0;flex:none"> Durchsage nur, wenn ich zu Hause bin</label>
+      <div class="reihe">
+        <label class="feld">„Später“ (Min.) <input type="number" min="1" max="120" id="sSchlummern"></label>
+        <label class="feld">Verpasst nach <input type="number" min="15" max="720" id="sVerpasst"></label>
+      </div>
+      <label class="feld" style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="sVorab" style="width:22px;height:22px;min-height:0;flex:none"> Vorher melden, ab wann nichts mehr gegessen werden soll</label>
+    </div>
+    <div class="karte">
+      <h2>Anruf</h2>
+      <div class="reihe">
+        <label class="feld">Anruf über
+          <select id="aModus">
+            <option value="aus">aus</option>
+            <option value="ha_sip">ha-sip (direkt)</option>
+            <option value="skript">eigenes Skript</option>
+          </select>
+        </label>
+        <label class="feld">nach (Min.) <input type="number" min="0" max="240" id="sAnruf"></label>
+      </div>
+      <label class="feld" id="aNummerFeld">Nummer (ha-sip-Format)
+        <input type="text" id="aNummer" placeholder="sip:+49171…@anbieter">
+      </label>
+      <label class="feld" id="aSkriptFeld">Skript
+        <select id="aSkript"></select>
+      </label>
+      <div class="info">Beim Anruf: Taste 1 = genommen, Taste 2 = später.</div>
+    </div>
+    <div class="karte">
+      <h2>Vorrat &amp; Tagebuch</h2>
+      <div class="reihe">
+        <label class="feld">Nachbestellen ab (Tage) <input type="number" min="0" max="60" id="vTage"></label>
+        <label class="feld">Hinweis um <input type="time" id="vUhrzeit"></label>
+      </div>
+      <label class="feld">Tagebuch-Abfrage per Push
+        <select id="tStunden">
+          <option value="0">aus</option><option value="1">jede Stunde</option>
+          <option value="2">alle 2 Stunden</option><option value="3">alle 3 Stunden</option>
+          <option value="4">alle 4 Stunden</option><option value="6">alle 6 Stunden</option>
+        </select>
+      </label>
+      <div class="reihe">
+        <label class="feld">von <input type="time" id="tVon"></label>
+        <label class="feld">bis <input type="time" id="tBis"></label>
+      </div>
+    </div>
     <button class="primaer gross" id="eSpeichern">Speichern</button>
     <div class="meldung" id="eMeldung"></div>
-    <div class="info" style="margin-top:14px">Zeiten der Eskalationsstufen, Anruf und Tagebuch-Abfrage stellst du in der Konfiguration des Add-ons ein.</div>
 
     <div class="karte" style="margin-top:24px">
       <h2>Daten zurücksetzen</h2>
-      <div class="info"><b>Verlauf löschen</b> entfernt alle Einnahmen, Tagebucheinträge und offenen Erinnerungen – z. B. nach dem Ausprobieren. Medikamente, Plan und Einstellungen bleiben. Heutige Zeiten, die schon vorbei sind, werden nicht nachträglich erinnert.</div>
+      <div class="info">Betrifft nur dein eigenes Profil. <b>Verlauf löschen</b> entfernt alle Einnahmen, Tagebucheinträge und offenen Erinnerungen – z. B. nach dem Ausprobieren. Medikamente, Plan und Einstellungen bleiben. Heutige Zeiten, die schon vorbei sind, werden nicht nachträglich erinnert.</div>
       <label class="feld" style="display:flex;gap:10px;align-items:center;color:var(--text);margin-top:10px">
         <input type="checkbox" id="rVorrat" checked style="width:22px;height:22px;min-height:0;flex:none">
         Vorrat um die gelöschten Einnahmen wieder auffüllen
@@ -321,7 +397,7 @@
   <div id="pdfSeiten"></div>
 </div>
 
-<nav>
+<nav id="nav">
   <button data-tab="heute" class="aktiv"><span>💊</span>Heute</button>
   <button data-tab="tagebuch"><span>📈</span>Tagebuch</button>
   <button data-tab="medikamente"><span>📦</span>Vorrat</button>
@@ -360,6 +436,7 @@ async function api(methode, pfad, body) {
                                body: body === undefined ? undefined : JSON.stringify(body)});
   let j = {};
   try { j = await r.json(); } catch (e) {}
+  if (j.kein_profil) { zeigeProfil(); throw new Error(j.meldung); }
   if (!r.ok || j.ok === false) throw new Error(j.meldung || `HTTP ${r.status}`);
   return j;
 }
@@ -382,7 +459,7 @@ async function ladeHeute() {
   daten = await api("GET", "api/heute");
   const j = new Date(daten.jetzt);
   $("datum").textContent = `${WT_LANG[(j.getDay() + 6) % 7]}, ${j.toLocaleDateString("de-DE")}`;
-  if (daten.name) $("titel").textContent = `Medikamente – ${daten.name}`;
+  $("titel").textContent = daten.name ? `Medikamente – ${daten.name}` : "Medikamente";
 
   const faellig = daten.gruppen.filter(g => g.faellig);
   const fk = $("faelligKarte");
@@ -625,6 +702,17 @@ function haken(el, liste, gewaehlt, name) {
 async function ladeEinstellungen() {
   const j = await api("GET", "api/einstellungen");
   const w = j.werte, l = j.listen;
+  $("eName").value = w.name || "";
+  $("sKritisch").value = w.stufe_kritisch_minuten; $("sWiederholen").value = w.wiederholen_minuten;
+  $("sDurchsage").value = w.stufe_durchsage_minuten; $("sKontakte").value = w.stufe_kontakte_minuten;
+  $("sNurZuhause").checked = !!w.durchsage_nur_zuhause; $("sVorab").checked = !!w.vorab_erinnerung;
+  $("sSchlummern").value = w.schlummern_minuten; $("sVerpasst").value = w.verpasst_nach_minuten;
+  $("aModus").value = w.anruf_modus; $("sAnruf").value = w.stufe_anruf_minuten;
+  $("aNummer").value = w.anruf_nummer || "";
+  optionen($("aSkript"), l.skripte || [], w.anruf_skript, "– bitte wählen –");
+  anrufFelder();
+  $("vTage").value = w.vorrat_warnung_tage; $("vUhrzeit").value = w.vorrat_uhrzeit;
+  $("tStunden").value = String(w.tagebuch_abfrage_stunden); $("tVon").value = w.tagebuch_von; $("tBis").value = w.tagebuch_bis;
   optionen($("eNotify"), l.notify, w.benachrichtigen, "– bitte wählen –");
   optionen($("ePerson"), l.personen, w.person, "– keine –");
   optionen($("eTts"), l.tts, w.tts_entity, "– keine Durchsage –");
@@ -657,17 +745,32 @@ function waZeile(name, nummer) {
   $("waKontakte").appendChild(z);
 }
 $("waPlus").onclick = () => waZeile("", "");
+function anrufFelder() {
+  $("aNummerFeld").hidden = $("aModus").value !== "ha_sip";
+  $("aSkriptFeld").hidden = $("aModus").value !== "skript";
+}
+$("aModus").onchange = anrufFelder;
 $("eSpeichern").onclick = async () => {
   const werte = (name) => [...document.querySelectorAll(`input[name=${name}]:checked`)].map(c => c.value);
   try {
     await api("POST", "api/einstellungen", {
       benachrichtigen: $("eNotify").value, person: $("ePerson").value, tts_entity: $("eTts").value,
       durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt"),
+      name: $("eName").value,
+      stufe_kritisch_minuten: $("sKritisch").value, wiederholen_minuten: $("sWiederholen").value,
+      stufe_durchsage_minuten: $("sDurchsage").value, stufe_kontakte_minuten: $("sKontakte").value,
+      durchsage_nur_zuhause: $("sNurZuhause").checked, vorab_erinnerung: $("sVorab").checked,
+      schlummern_minuten: $("sSchlummern").value, verpasst_nach_minuten: $("sVerpasst").value,
+      anruf_modus: $("aModus").value, stufe_anruf_minuten: $("sAnruf").value,
+      anruf_nummer: $("aNummer").value, anruf_skript: $("aSkript").value,
+      vorrat_warnung_tage: $("vTage").value, vorrat_uhrzeit: $("vUhrzeit").value,
+      tagebuch_abfrage_stunden: $("tStunden").value, tagebuch_von: $("tVon").value, tagebuch_bis: $("tBis").value,
       whatsapp_ich: $("waIch").value, whatsapp_konto: $("waKonto").value, whatsapp_ich_stufe: Number($("waStufe").value),
       whatsapp_knoepfe: $("waKnoepfe").checked,
       whatsapp_kontakte: [...document.querySelectorAll("#waKontakte .wa")].map(z => {
         const i = z.querySelectorAll("input"); return {name: i[0].value, nummer: i[1].value}; })});
     melden("eMeldung", "Gespeichert");
+    $("titel").textContent = `Medikamente – ${$("eName").value}`;
   } catch (e) { melden("eMeldung", e.message, true); }
 };
 
@@ -738,9 +841,38 @@ document.querySelectorAll("[data-stufe]").forEach(b => b.onclick = async () => {
   catch (e) { melden("testMeldung", e.message, true); }
 });
 
-ladeHeute().catch(e => { $("heuteListe").textContent = e.message; });
+// ---------------- Profil ----------------
+async function zeigeProfil() {
+  document.querySelectorAll("section[data-seite]").forEach(s => s.hidden = s.dataset.seite !== "profil");
+  $("nav").hidden = true;
+  const j = await (await fetch("api/ich")).json();
+  $("pfGruss").textContent = j.benutzer ? `Willkommen, ${j.benutzer}!` : "Willkommen!";
+  if (!$("pfName").value) $("pfName").value = j.benutzer || "";
+  $("pfFrei").innerHTML = (j.frei || []).map(f => `
+    <div class="info" style="margin-top:12px">Es gibt schon ein Profil <b>${esc(f.name)}</b>, das noch keinem Benutzer gehört (z. B. aus einer früheren Version). Ist das deins?</div>
+    <button class="ok gross" data-uebernehmen="${f.id}" style="font-size:17px">Profil „${esc(f.name)}“ übernehmen</button>`).join("");
+  $("pfFrei").querySelectorAll("[data-uebernehmen]").forEach(b => b.onclick = async () => {
+    try { await api("POST", "api/profil", {uebernehmen: Number(b.dataset.uebernehmen)}); starten(); }
+    catch (e) { melden("pfMeldung", e.message, true); }
+  });
+}
+$("pfAnlegen").onclick = async () => {
+  try { await api("POST", "api/profil", {name: $("pfName").value}); starten(); }
+  catch (e) { melden("pfMeldung", e.message, true); }
+};
+
+async function starten() {
+  const j = await (await fetch("api/ich")).json();
+  if (!j.person) { zeigeProfil(); return; }
+  $("nav").hidden = false;
+  $("eBenutzer").textContent = j.benutzer ? `Gehört zum Home-Assistant-Benutzer ${j.benutzer}.` : "";
+  zeige("heute");
+}
+starten().catch(e => { $("heuteListe").textContent = e.message; });
 setInterval(() => { if (!document.querySelector('[data-seite="heute"]').hidden && !document.hidden) ladeHeute(); }, 30000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) ladeHeute(); });
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("nav").hidden && !document.querySelector('[data-seite="heute"]').hidden) ladeHeute();
+});
 </script>
 </body>
 </html>
