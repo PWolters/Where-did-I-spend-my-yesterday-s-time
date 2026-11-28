@@ -1,5 +1,5 @@
 name: Medikamente
-version: "1.1.0"
+version: "1.1.1"
 slug: medikamente
 description: Medikamentenplan mit Einnahme-Erinnerungen, Eskalation, Vorrat, On/Off-Tagebuch und Bericht für den Arzt
 url: https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time/tree/main/medikamente

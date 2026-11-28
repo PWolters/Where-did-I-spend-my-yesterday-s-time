@@ -258,7 +258,10 @@ class Dienst:
         return f"{name}, " if name else ""
 
     def _panel_url(self):
-        return f"/hassio/ingress/{self.addon_slug}"
+        # Seitenleisten-Eintrag des Add-ons: Pfad = Slug (z. B. /abc123_medikamente).
+        # Der alte Pfad /hassio/ingress/<slug> führt in der Companion-App zu
+        # „Verbindung wurde getrennt“.
+        return f"/{self.addon_slug}"
 
     # --- Mitteilungen -----------------------------------------------------
 

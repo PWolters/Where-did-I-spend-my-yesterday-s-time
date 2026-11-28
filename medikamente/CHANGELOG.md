@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.1.1
+- Behoben: Antippen der Mitteilung führte in der Companion-App zu „Verbindung wurde getrennt“ – die Mitteilung öffnet jetzt die Medikamente-Seite über den Seitenleisten-Pfad
+
 ## 1.1.0
 - Neuer Reiter **Einstellen**: Benachrichtigungsdienst, Person, Sprachausgabe, Lautsprecher und Kontakte aus Listen wählen (Sonos zuerst)
 - Diese fünf Felder entfallen in der Add-on-Konfiguration; bereits eingetragene Werte werden übernommen
