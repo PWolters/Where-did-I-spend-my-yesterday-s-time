@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Medikamente</title>
+<style>
+  :root {
+    --bg: #f5f5f5; --karte: #ffffff; --text: #212121; --leise: #6f6f6f;
+    --linie: #e0e0e0; --akzent: #03a9f4; --ok: #2e7d32; --fehler: #c62828;
+    --warn: #ef6c00; --on: #43a047; --off: #e53935; --dys: #fb8c00; --schlaf: #78909c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111111; --karte: #1c1c1c; --text: #e8e8e8; --leise: #a0a0a0;
+            --linie: #333333; }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); font-size: 17px; }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 12px 90px; }
+  h1 { font-size: 24px; font-weight: 500; margin: 6px 0 2px; }
+  .datum { color: var(--leise); font-size: 15px; margin-bottom: 12px; }
+  h2 { font-size: 18px; font-weight: 500; margin: 0 0 12px; }
+  .karte { background: var(--karte); border-radius: 14px; padding: 16px;
+           margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .karte.faellig { border: 3px solid var(--warn); }
+  .info { color: var(--leise); font-size: 14px; line-height: 1.5; }
+  button, select, input, textarea {
+    font: inherit; border-radius: 10px; border: 1px solid var(--linie);
+    background: var(--karte); color: var(--text); }
+  button { padding: 10px 14px; cursor: pointer; min-height: 44px; }
+  input, select, textarea { padding: 10px; min-height: 44px; width: 100%; }
+  button:disabled { opacity: .5; }
+  button.primaer { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+  button.gross { width: 100%; min-height: 64px; font-size: 20px; font-weight: 600; margin-top: 8px; }
+  button.ok { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.klein { min-height: 36px; padding: 6px 10px; font-size: 14px; }
+  button.gefahr { color: var(--fehler); }
+  .reihe { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .reihe > * { flex: 1 1 0; }
+  .raster { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .zustand { min-height: 76px; font-size: 18px; font-weight: 600; color: #fff; border: none; }
+  .z-on { background: var(--on); } .z-off { background: var(--off); }
+  .z-dyskinesie { background: var(--dys); } .z-schlaf { background: var(--schlaf); }
+  .medliste { margin: 6px 0 0; padding-left: 0; list-style: none; font-size: 18px; line-height: 1.6; }
+  .hinweis { color: var(--warn); font-size: 15px; margin-top: 6px; }
+  .zeit { font-size: 22px; font-weight: 600; }
+  .gruppe { border-top: 1px solid var(--linie); padding: 12px 0; }
+  .gruppe:first-child { border-top: none; padding-top: 0; }
+  .kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .abzeichen { font-size: 13px; padding: 3px 9px; border-radius: 12px; white-space: nowrap;
+               background: var(--linie); color: var(--text); }
+  .s-genommen { background: #c8e6c9; color: #1b5e20; }
+  .s-offen { background: #ffe0b2; color: #8a4500; }
+  .s-ausgelassen, .s-verpasst { background: #ffcdd2; color: #8e0000; }
+  .einnahme { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+              padding: 4px 0; }
+  .einnahme .klein { flex: none; }
+  label.feld { display: block; font-size: 14px; color: var(--leise); margin-bottom: 10px; }
+  label.feld > input, label.feld > select, label.feld > textarea { margin-top: 4px; color: var(--text); }
+  .tage { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+  .tage label { display: inline-flex; align-items: center; gap: 2px; font-size: 15px;
+                color: var(--text); border: 1px solid var(--linie); border-radius: 8px; padding: 6px 8px; }
+  .tage input { width: auto; min-height: 0; }
+  .meldung { margin-top: 10px; font-size: 15px; min-height: 1em; }
+  .meldung.ok { color: var(--ok); } .meldung.fehler { color: var(--fehler); }
+  .knapp { color: var(--fehler); font-weight: 600; }
+  .leer { color: var(--leise); padding: 6px 0; }
+  nav { position: fixed; bottom: 0; left: 0; right: 0; background: var(--karte);
+        border-top: 1px solid var(--linie); display: flex; padding-bottom: env(safe-area-inset-bottom); }
+  nav button { flex: 1; border: none; border-radius: 0; background: none; font-size: 13px;
+               padding: 8px 2px; min-height: 58px; color: var(--leise); }
+  nav button span { display: block; font-size: 22px; }
+  nav button.aktiv { color: var(--akzent); font-weight: 600; }
+  .tb-eintrag { display: flex; justify-content: space-between; gap: 8px; align-items: center;
+                border-top: 1px solid var(--linie); padding: 8px 0; }
+  .punkt { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 id="titel">Medikamente</h1>
+  <div class="datum" id="datum"></div>
+
+  <!-- ================= HEUTE ================= -->
+  <section data-seite="heute">
+    <div id="faelligKarte"></div>
+
+    <div class="karte">
+      <h2>Wie bewegst du dich gerade?</h2>
+      <div class="raster">
+        <button class="zustand z-on" data-zustand="on">ON<br><small>gut beweglich</small></button>
+        <button class="zustand z-off" data-zustand="off">OFF<br><small>unbeweglich</small></button>
+        <button class="zustand z-dyskinesie" data-zustand="dyskinesie">Über&shy;bewegungen</button>
+        <button class="zustand z-schlaf" data-zustand="schlaf">Schlaf</button>
+      </div>
+      <label class="feld" style="margin-top:10px">Notiz (optional)
+        <input type="text" id="tbNotiz" placeholder="z. B. Zittern rechts, Treppe schwer">
+      </label>
+      <div class="meldung" id="tbMeldung"></div>
+    </div>
+
+    <div class="karte">
+      <h2>Heute</h2>
+      <div id="heuteListe"></div>
+    </div>
+
+    <div class="karte">
+      <h2>Zusätzliche Einnahme</h2>
+      <div class="info">Außerhalb des Plans, z. B. eine Bedarfsdosis.</div>
+      <label class="feld" style="margin-top:8px">Medikament <select id="zMed"></select></label>
+      <div class="reihe">
+        <label class="feld">Menge <input type="text" id="zMenge" value="1" inputmode="decimal"></label>
+        <label class="feld">Notiz <input type="text" id="zNotiz" placeholder="optional"></label>
+      </div>
+      <button class="primaer" id="zSpeichern" style="width:100%">Einnahme eintragen</button>
+      <div class="meldung" id="zMeldung"></div>
+    </div>
+  </section>
+
+  <!-- ================= TAGEBUCH ================= -->
+  <section data-seite="tagebuch" hidden>
+    <div class="karte">
+      <h2>Tagebuch – letzte 7 Tage</h2>
+      <div id="tbListe"></div>
+    </div>
+  </section>
+
+  <!-- ================= MEDIKAMENTE ================= -->
+  <section data-seite="medikamente" hidden>
+    <div class="karte">
+      <h2>Medikamente &amp; Vorrat</h2>
+      <div id="medListe"></div>
+    </div>
+    <div class="karte">
+      <h2 id="mTitel">Neues Medikament</h2>
+      <input type="hidden" id="mId">
+      <label class="feld">Name <input type="text" id="mName" placeholder="z. B. Levodopa/Benserazid"></label>
+      <div class="reihe">
+        <label class="feld">Stärke <input type="text" id="mStaerke" placeholder="100/25 mg"></label>
+        <label class="feld">Einheit
+          <select id="mEinheit">
+            <option>Tablette</option><option>Kapsel</option><option>Tropfen</option>
+            <option>Hub</option><option>Pflaster</option><option>Beutel</option>
+            <option>Zäpfchen</option><option>ml</option>
+          </select>
+        </label>
+      </div>
+      <div class="reihe">
+        <label class="feld">Vorrat (Stück) <input type="text" id="mVorrat" inputmode="decimal" placeholder="leer = nicht zählen"></label>
+        <label class="feld">Packungsgröße <input type="text" id="mPackung" inputmode="decimal" placeholder="z. B. 100"></label>
+      </div>
+      <div class="reihe">
+        <label class="feld">Vorher nichts essen (Min.) <input type="text" id="mVorher" inputmode="numeric" value="0"></label>
+        <label class="feld">Danach nichts essen (Min.) <input type="text" id="mNachher" inputmode="numeric" value="0"></label>
+      </div>
+      <div class="info" style="margin:-4px 0 10px">Abstände so eintragen, wie Arzt oder Apotheke sie vorgeben. Die App erinnert dann vorher und meldet, wann wieder gegessen werden kann.</div>
+      <label class="feld">Hinweis <input type="text" id="mHinweis" placeholder="z. B. mit einem Glas Wasser"></label>
+      <div class="reihe">
+        <button class="primaer" id="mSpeichern">Speichern</button>
+        <button id="mAbbrechen" hidden>Abbrechen</button>
+      </div>
+      <div class="meldung" id="mMeldung"></div>
+    </div>
+  </section>
+
+  <!-- ================= PLAN ================= -->
+  <section data-seite="plan" hidden>
+    <div class="karte">
+      <h2>Einnahmeplan</h2>
+      <div id="planListe"></div>
+    </div>
+    <div class="karte">
+      <h2 id="pTitel">Einnahmezeit hinzufügen</h2>
+      <input type="hidden" id="pId">
+      <div class="reihe">
+        <label class="feld">Uhrzeit <input type="time" id="pUhrzeit" value="08:00"></label>
+        <label class="feld">Menge <input type="text" id="pMenge" value="1" inputmode="decimal"></label>
+      </div>
+      <label class="feld">Medikament <select id="pMed"></select></label>
+      <label class="feld">Wochentage
+        <div class="tage" id="pTage"></div>
+      </label>
+      <div class="reihe">
+        <button class="primaer" id="pSpeichern">Speichern</button>
+        <button id="pAbbrechen" hidden>Abbrechen</button>
+      </div>
+      <div class="meldung" id="pMeldung"></div>
+    </div>
+  </section>
+
+  <!-- ================= MEHR ================= -->
+  <section data-seite="mehr" hidden>
+    <div class="karte">
+      <h2>Bericht für den Arzt</h2>
+      <div class="info">Plan, Einnahmetreue, Tagesübersicht mit Beweglichkeit und alle Einnahmen als PDF.</div>
+      <div class="reihe" style="margin-top:10px">
+        <label class="feld">Von <input type="date" id="bVon"></label>
+        <label class="feld">Bis <input type="date" id="bBis"></label>
+      </div>
+      <div class="reihe">
+        <button class="klein" data-tage="7">7 Tage</button>
+        <button class="klein" data-tage="14">14 Tage</button>
+        <button class="klein" data-tage="30">30 Tage</button>
+        <button class="klein" data-tage="90">3 Monate</button>
+      </div>
+      <button class="primaer gross" id="bOeffnen">PDF öffnen</button>
+    </div>
+    <div class="karte">
+      <h2>Erinnerungen testen</h2>
+      <div class="info">Löst eine Stufe sofort mit einem Testmedikament aus – zum Prüfen der Einstellungen.</div>
+      <div class="reihe" style="margin-top:10px">
+        <button data-stufe="1">Push</button>
+        <button data-stufe="2">Kritischer Push</button>
+        <button data-stufe="3">Durchsage</button>
+      </div>
+      <div class="reihe" style="margin-top:8px">
+        <button data-stufe="4">Anruf</button>
+        <button data-stufe="5">Kontakte</button>
+      </div>
+      <div class="meldung" id="testMeldung"></div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-tab="heute" class="aktiv"><span>💊</span>Heute</button>
+  <button data-tab="tagebuch"><span>📈</span>Tagebuch</button>
+  <button data-tab="medikamente"><span>📦</span>Vorrat</button>
+  <button data-tab="plan"><span>🕗</span>Plan</button>
+  <button data-tab="mehr"><span>📄</span>Bericht</button>
+</nav>
+
+<script>
+const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const STATUS = {offen: "offen", genommen: "genommen", ausgelassen: "ausgelassen", verpasst: "verpasst"};
+const $ = (id) => document.getElementById(id);
+let daten = {};
+let medikamente = [];
+
+function esc(t) {
+  return String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function uhr(t) { return t ? t.slice(11, 16) : ""; }
+function zahl(z) {
+  z = Number(z); const g = Math.floor(z), r = Math.round((z - g) * 100) / 100;
+  const b = {0.25: "¼", 0.5: "½", 0.75: "¾"};
+  if (!r) return String(g);
+  if (b[r]) return (g ? g : "") + b[r];
+  return String(z).replace(".", ",");
+}
+function plural(e, m) {
+  if (Number(m) <= 1) return e;
+  return ({Tablette: "Tabletten", Kapsel: "Kapseln", Hub: "Hübe", "Zäpfchen": "Zäpfchen"})[e] || e;
+}
+function menge(m, e) { return `${zahl(m)} ${plural(e, m)}`; }
+
+async function api(methode, pfad, body) {
+  const r = await fetch(pfad, {method: methode, headers: {"Content-Type": "application/json"},
+                               body: body === undefined ? undefined : JSON.stringify(body)});
+  let j = {};
+  try { j = await r.json(); } catch (e) {}
+  if (!r.ok || j.ok === false) throw new Error(j.meldung || `HTTP ${r.status}`);
+  return j;
+}
+function melden(id, text, fehler) {
+  const el = $(id); el.textContent = text; el.className = "meldung " + (fehler ? "fehler" : "ok");
+  if (!fehler) setTimeout(() => { if (el.textContent === text) el.textContent = ""; }, 4000);
+}
+
+// ---------------- Navigation ----------------
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => zeige(b.dataset.tab));
+function zeige(tab) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("aktiv", b.dataset.tab === tab));
+  document.querySelectorAll("section[data-seite]").forEach(s => s.hidden = s.dataset.seite !== tab);
+  ({heute: ladeHeute, tagebuch: ladeTagebuch, medikamente: ladeMedikamente, plan: ladePlan, mehr: () => {}})[tab]();
+  window.scrollTo(0, 0);
+}
+
+// ---------------- Heute ----------------
+async function ladeHeute() {
+  daten = await api("GET", "api/heute");
+  const j = new Date(daten.jetzt);
+  $("datum").textContent = `${WT_LANG[(j.getDay() + 6) % 7]}, ${j.toLocaleDateString("de-DE")}`;
+  if (daten.name) $("titel").textContent = `Medikamente – ${daten.name}`;
+
+  const faellig = daten.gruppen.filter(g => g.faellig);
+  const fk = $("faelligKarte");
+  if (faellig.length) {
+    fk.innerHTML = `<div class="karte faellig"><h2>Jetzt einnehmen</h2>` +
+      faellig.map(g => `<div class="zeit">${uhr(g.geplant)} Uhr</div>
+        <ul class="medliste">${g.einnahmen.map(e => `<li>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}</li>`).join("")}</ul>
+        ${g.essen_nachher ? `<div class="hinweis">Danach ${g.essen_nachher} Min. nichts essen.</div>` : ""}
+        ${(g.hinweise || []).map(h => `<div class="hinweis">${esc(h)}</div>`).join("")}`).join("<br>") +
+      `<button class="ok gross" id="alleGenommen">✅ Genommen</button>
+       <div class="reihe"><button class="gross" id="alleSpaeter" style="font-size:17px">⏰ In ${daten.schlummern} Min. erinnern</button></div>
+       <div class="meldung" id="fMeldung"></div></div>`;
+    $("alleGenommen").onclick = async () => {
+      try { await api("POST", "api/genommen", {}); await ladeHeute(); }
+      catch (e) { melden("fMeldung", e.message, true); }
+    };
+    $("alleSpaeter").onclick = async () => {
+      try { for (const g of faellig) await api("POST", "api/spaeter", {geplant: g.geplant});
+            await ladeHeute(); }
+      catch (e) { melden("fMeldung", e.message, true); }
+    };
+  } else if (daten.naechste.geplant) {
+    const heute = daten.naechste.geplant.slice(0, 10) === daten.jetzt.slice(0, 10);
+    const d = new Date(daten.naechste.geplant);
+    fk.innerHTML = `<div class="karte"><h2>Nächste Einnahme</h2>
+      <div class="zeit">${heute ? "" : WT[(d.getDay() + 6) % 7] + " "}${uhr(daten.naechste.geplant)} Uhr</div>
+      <ul class="medliste">${daten.naechste.medikamente.map(m => `<li>${esc(m)}</li>`).join("")}</ul></div>`;
+  } else {
+    fk.innerHTML = `<div class="karte"><h2>Noch kein Plan</h2>
+      <div class="info">Lege unter <b>Vorrat</b> deine Medikamente an und trage unter <b>Plan</b> die Einnahmezeiten ein.</div></div>`;
+  }
+
+  const liste = $("heuteListe");
+  if (!daten.gruppen.length) {
+    liste.innerHTML = `<div class="leer">Heute keine Einnahmen.</div>`;
+  } else {
+    liste.innerHTML = daten.gruppen.map(g => `
+      <div class="gruppe">
+        <div class="kopf"><span class="zeit">${g.geplant ? uhr(g.geplant) : uhr(g.zeit)}</span>
+          <span class="abzeichen s-${g.status}">${g.geplant ? STATUS[g.status] : "zusätzlich"}</span></div>
+        ${g.einnahmen.map(e => `<div class="einnahme">
+          <span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}
+            ${e.status === "genommen" && e.zeitpunkt && e.geplant ? `<span class="info"> · ${uhr(e.zeitpunkt)}</span>` : ""}</span>
+          ${e.geplant ? (e.status === "offen"
+              ? `<button class="klein" data-id="${e.id}" data-status="genommen">✅</button>
+                 <button class="klein" data-id="${e.id}" data-status="ausgelassen">Auslassen</button>`
+              : `<button class="klein" data-id="${e.id}" data-status="offen">Rückgängig</button>`) : ""}
+        </div>`).join("")}
+      </div>`).join("");
+    liste.querySelectorAll("button[data-id]").forEach(b => b.onclick = async () => {
+      try { await api("POST", `api/einnahme/${b.dataset.id}`, {status: b.dataset.status}); await ladeHeute(); }
+      catch (e) { alert(e.message); }
+    });
+  }
+
+  medikamente = daten.medikamente;
+  const sel = $("zMed"), alt = sel.value;
+  sel.innerHTML = medikamente.map(m => `<option value="${m.id}">${esc(m.name)} ${esc(m.staerke)}</option>`).join("");
+  if (alt) sel.value = alt;
+}
+
+document.querySelectorAll("button[data-zustand]").forEach(b => b.onclick = async () => {
+  try {
+    await api("POST", "api/tagebuch", {zustand: b.dataset.zustand, notiz: $("tbNotiz").value});
+    $("tbNotiz").value = "";
+    melden("tbMeldung", `Eingetragen: ${b.innerText.replace(/\n/g, " ")} um ${new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"})}`);
+  } catch (e) { melden("tbMeldung", e.message, true); }
+});
+
+$("zSpeichern").onclick = async () => {
+  try {
+    await api("POST", "api/zusaetzlich", {medikament_id: $("zMed").value, menge: $("zMenge").value,
+                                           notiz: $("zNotiz").value});
+    $("zNotiz").value = ""; melden("zMeldung", "Eingetragen"); await ladeHeute();
+  } catch (e) { melden("zMeldung", e.message, true); }
+};
+
+// ---------------- Tagebuch ----------------
+async function ladeTagebuch() {
+  const j = await api("GET", "api/tagebuch");
+  const el = $("tbListe");
+  if (!j.eintraege.length) { el.innerHTML = `<div class="leer">Noch keine Einträge.</div>`; return; }
+  let tag = "";
+  el.innerHTML = j.eintraege.slice().reverse().map(e => {
+    const d = new Date(e.zeit); let kopf = "";
+    if (e.zeit.slice(0, 10) !== tag) {
+      tag = e.zeit.slice(0, 10);
+      kopf = `<h2 style="margin-top:14px">${WT_LANG[(d.getDay() + 6) % 7]}, ${d.toLocaleDateString("de-DE")}</h2>`;
+    }
+    const farbe = {on: "var(--on)", off: "var(--off)", dyskinesie: "var(--dys)", schlaf: "var(--schlaf)"}[e.zustand] || "var(--linie)";
+    return kopf + `<div class="tb-eintrag"><span><span class="punkt" style="background:${farbe}"></span>
+      <b>${uhr(e.zeit)}</b> ${esc(j.zustaende[e.zustand] || "Notiz")}
+      ${e.notiz ? `<div class="info">${esc(e.notiz)}</div>` : ""}</span>
+      <button class="klein gefahr" data-loeschen="${e.id}">✕</button></div>`;
+  }).join("");
+  el.querySelectorAll("button[data-loeschen]").forEach(b => b.onclick = async () => {
+    if (!confirm("Eintrag löschen?")) return;
+    await api("DELETE", `api/tagebuch/${b.dataset.loeschen}`); ladeTagebuch();
+  });
+}
+
+// ---------------- Medikamente ----------------
+let medDaten = [];
+async function ladeMedikamente() {
+  const j = await api("GET", "api/medikamente");
+  medDaten = j.medikamente;
+  const el = $("medListe");
+  if (!medDaten.length) { el.innerHTML = `<div class="leer">Noch keine Medikamente angelegt.</div>`; return; }
+  el.innerHTML = medDaten.map(m => {
+    const knapp = m.reichweite !== null && j.warnung_tage && m.reichweite <= j.warnung_tage;
+    const vorrat = m.vorrat === null ? "Vorrat wird nicht gezählt"
+      : `Vorrat: <b>${zahl(m.vorrat)}</b> ${esc(plural(m.einheit, m.vorrat))}` +
+        (m.reichweite !== null ? ` · <span class="${knapp ? "knapp" : ""}">reicht ≈ ${Math.floor(m.reichweite)} Tage</span>` : "");
+    return `<div class="gruppe">
+      <div class="kopf"><b>${esc(m.name)} ${esc(m.staerke)}</b>
+        ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
+      <div class="info">${vorrat}</div>
+      ${m.essen_vorher_min || m.essen_nachher_min ? `<div class="info">Essen: ${m.essen_vorher_min} Min. vorher / ${m.essen_nachher_min} Min. danach nicht</div>` : ""}
+      <div class="reihe" style="margin-top:8px">
+        ${m.packung && m.vorrat !== null ? `<button class="klein" data-packung="${m.id}">+1 Packung (${zahl(m.packung)})</button>` : ""}
+        ${m.vorrat !== null ? `<button class="klein" data-vorrat="${m.id}">Vorrat zählen</button>` : ""}
+        <button class="klein" data-bearbeiten="${m.id}">Bearbeiten</button>
+        <button class="klein gefahr" data-mloeschen="${m.id}">Löschen</button>
+      </div></div>`;
+  }).join("");
+  el.querySelectorAll("[data-packung]").forEach(b => b.onclick = async () => {
+    await api("POST", `api/medikamente/${b.dataset.packung}/vorrat`, {packung: true}); ladeMedikamente();
+  });
+  el.querySelectorAll("[data-vorrat]").forEach(b => b.onclick = async () => {
+    const m = medDaten.find(x => x.id == b.dataset.vorrat);
+    const neu = prompt(`Wie viele ${plural(m.einheit, 2)} ${m.name} sind noch da?`, zahl(m.vorrat));
+    if (neu === null) return;
+    try { await api("POST", `api/medikamente/${m.id}/vorrat`, {vorrat: neu}); ladeMedikamente(); }
+    catch (e) { alert(e.message); }
+  });
+  el.querySelectorAll("[data-bearbeiten]").forEach(b => b.onclick = () => medBearbeiten(b.dataset.bearbeiten));
+  el.querySelectorAll("[data-mloeschen]").forEach(b => b.onclick = async () => {
+    const m = medDaten.find(x => x.id == b.dataset.mloeschen);
+    if (!confirm(`${m.name} samt Einnahmezeiten löschen? Bisherige Einnahmen bleiben im Bericht.`)) return;
+    await api("DELETE", `api/medikamente/${m.id}`); ladeMedikamente();
+  });
+}
+function medBearbeiten(id) {
+  const m = medDaten.find(x => x.id == id) || {};
+  $("mId").value = m.id || "";
+  $("mName").value = m.name || ""; $("mStaerke").value = m.staerke || "";
+  $("mEinheit").value = m.einheit || "Tablette";
+  $("mVorrat").value = m.vorrat ?? ""; $("mPackung").value = m.packung ?? "";
+  $("mVorher").value = m.essen_vorher_min || 0; $("mNachher").value = m.essen_nachher_min || 0;
+  $("mHinweis").value = m.hinweis || "";
+  $("mTitel").textContent = m.id ? "Medikament bearbeiten" : "Neues Medikament";
+  $("mAbbrechen").hidden = !m.id;
+  if (m.id) $("mName").scrollIntoView({behavior: "smooth", block: "center"});
+}
+$("mAbbrechen").onclick = () => medBearbeiten(null);
+$("mSpeichern").onclick = async () => {
+  const id = $("mId").value;
+  const body = {name: $("mName").value, staerke: $("mStaerke").value, einheit: $("mEinheit").value,
+                vorrat: $("mVorrat").value, packung: $("mPackung").value,
+                essen_vorher_min: $("mVorher").value, essen_nachher_min: $("mNachher").value,
+                hinweis: $("mHinweis").value};
+  if (id) body.aktiv = true;
+  try {
+    await api(id ? "PUT" : "POST", id ? `api/medikamente/${id}` : "api/medikamente", body);
+    melden("mMeldung", "Gespeichert"); medBearbeiten(null); ladeMedikamente();
+  } catch (e) { melden("mMeldung", e.message, true); }
+};
+
+// ---------------- Plan ----------------
+let planDaten = [];
+$("pTage").innerHTML = WT.map((t, i) => `<label><input type="checkbox" value="${i}" checked> ${t}</label>`).join("");
+async function ladePlan() {
+  const [p, m] = await Promise.all([api("GET", "api/plan"), api("GET", "api/medikamente")]);
+  planDaten = p.plan;
+  const aktive = m.medikamente.filter(x => x.aktiv);
+  const sel = $("pMed"), alt = sel.value;
+  sel.innerHTML = aktive.map(x => `<option value="${x.id}">${esc(x.name)} ${esc(x.staerke)}</option>`).join("");
+  if (alt) sel.value = alt;
+  const el = $("planListe");
+  if (!planDaten.length) { el.innerHTML = `<div class="leer">Noch keine Einnahmezeiten.</div>`; return; }
+  const zeiten = {};
+  planDaten.forEach(x => (zeiten[x.uhrzeit] = zeiten[x.uhrzeit] || []).push(x));
+  el.innerHTML = Object.entries(zeiten).map(([z, liste]) => `<div class="gruppe">
+    <div class="zeit">${z} Uhr</div>
+    ${liste.map(x => `<div class="einnahme"><span>${esc(menge(x.menge, x.einheit))} ${esc(x.name)} ${esc(x.staerke)}
+        ${x.wochentage.length < 7 ? `<span class="info"> · ${x.wochentage.split("").map(i => WT[i]).join(", ")}</span>` : ""}</span>
+      <span><button class="klein" data-pbearbeiten="${x.id}">✎</button>
+      <button class="klein gefahr" data-ploeschen="${x.id}">✕</button></span></div>`).join("")}
+  </div>`).join("");
+  el.querySelectorAll("[data-pbearbeiten]").forEach(b => b.onclick = () => planBearbeiten(b.dataset.pbearbeiten));
+  el.querySelectorAll("[data-ploeschen]").forEach(b => b.onclick = async () => {
+    if (!confirm("Einnahmezeit löschen?")) return;
+    await api("DELETE", `api/plan/${b.dataset.ploeschen}`); ladePlan();
+  });
+}
+function planBearbeiten(id) {
+  const x = planDaten.find(p => p.id == id);
+  $("pId").value = x ? x.id : "";
+  $("pUhrzeit").value = x ? x.uhrzeit : "08:00";
+  $("pMenge").value = x ? zahl(x.menge).replace("½", ".5").replace("¼", ".25").replace("¾", ".75") : "1";
+  if (x) $("pMed").value = x.medikament_id;
+  $("pTage").querySelectorAll("input").forEach(c => c.checked = !x || x.wochentage.includes(c.value));
+  $("pTitel").textContent = x ? "Einnahmezeit bearbeiten" : "Einnahmezeit hinzufügen";
+  $("pAbbrechen").hidden = !x;
+  if (x) $("pUhrzeit").scrollIntoView({behavior: "smooth", block: "center"});
+}
+$("pAbbrechen").onclick = () => planBearbeiten(null);
+$("pSpeichern").onclick = async () => {
+  const id = $("pId").value;
+  const tage = [...$("pTage").querySelectorAll("input:checked")].map(c => c.value).join("");
+  const body = {uhrzeit: $("pUhrzeit").value, menge: $("pMenge").value,
+                medikament_id: $("pMed").value, wochentage: tage};
+  try {
+    await api(id ? "PUT" : "POST", id ? `api/plan/${id}` : "api/plan", body);
+    melden("pMeldung", "Gespeichert"); planBearbeiten(null); ladePlan();
+  } catch (e) { melden("pMeldung", e.message, true); }
+};
+
+// ---------------- Bericht & Test ----------------
+function iso(d) { return d.toLocaleDateString("sv-SE"); }
+function zeitraum(tage) {
+  const bis = new Date(); const von = new Date(); von.setDate(bis.getDate() - tage + 1);
+  $("bVon").value = iso(von); $("bBis").value = iso(bis);
+}
+zeitraum(14);
+document.querySelectorAll("[data-tage]").forEach(b => b.onclick = () => zeitraum(Number(b.dataset.tage)));
+$("bOeffnen").onclick = () => window.open(`bericht.pdf?von=${$("bVon").value}&bis=${$("bBis").value}`, "_blank");
+document.querySelectorAll("[data-stufe]").forEach(b => b.onclick = async () => {
+  try { const j = await api("POST", "api/test", {stufe: b.dataset.stufe}); melden("testMeldung", j.meldung); }
+  catch (e) { melden("testMeldung", e.message, true); }
+});
+
+ladeHeute().catch(e => { $("heuteListe").textContent = e.message; });
+setInterval(() => { if (!document.querySelector('[data-seite="heute"]').hidden && !document.hidden) ladeHeute(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) ladeHeute(); });
+</script>
+</body>
+</html>

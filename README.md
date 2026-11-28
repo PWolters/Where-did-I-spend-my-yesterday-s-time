@@ -8,6 +8,7 @@ Home-Assistant-Add-on, das jeden Morgen eine Statusseite über den Vortag als PD
 |---|---|
 | [Helper Exporter](helper_exporter_addon/) | Exportiert input_number, input_text, input_boolean, input_datetime aus .storage nach YAML |
 | [Statusbericht](statusbericht/) | Aufenthaltsorte der Bewohner als Zeitstrahl, Top-3-Orte mit Dauer – Druck per IPP/CUPS und E-Mail |
+| [Medikamente](medikamente/) | Medikamentenplan mit eskalierenden Erinnerungen (Push, kritisch, Durchsage, Anruf, Kontakte), Vorrat, On/Off-Tagebuch und PDF-Bericht für den Arzt |
 
 ## Installation
 
@@ -17,4 +18,4 @@ Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories → hinzufü
 https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time
 ```
 
-Danach erscheint **Statusbericht** im Add-on Store. Details zur Konfiguration in [statusbericht/DOCS.md](statusbericht/DOCS.md).
+Danach erscheinen **Statusbericht** und **Medikamente** im Add-on Store. Details zur Konfiguration in [statusbericht/DOCS.md](statusbericht/DOCS.md) und [medikamente/DOCS.md](medikamente/DOCS.md).

@@ -1,0 +1,349 @@
+"""
+PDF-Bericht für den Arzt: Einnahmeplan, Einnahmetreue, Tagesübersicht mit
+Beweglichkeit (On/Off-Tagebuch) und Einnahmezeiten, Einzelaufstellung.
+"""
+
+import io
+from datetime import date, datetime, timedelta
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import mm
+from reportlab.platypus import (Flowable, KeepTogether, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
+
+from db import ZUSTAENDE
+from dienst import menge_text
+
+WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+FARBEN = {
+    "on": colors.HexColor("#43a047"),
+    "off": colors.HexColor("#e53935"),
+    "dyskinesie": colors.HexColor("#fb8c00"),
+    "schlaf": colors.HexColor("#90a4ae"),
+}
+
+STATUS = {"genommen": "genommen", "ausgelassen": "ausgelassen",
+          "verpasst": "verpasst", "offen": "offen"}
+
+# Wie lange ein Tagebucheintrag ohne neuen Eintrag als gültig gilt
+GUELTIG_STUNDEN = 3
+TAG_VON, TAG_BIS = 5, 24          # dargestellter Bereich der Tagesübersicht
+
+_styles = getSampleStyleSheet()
+H1 = ParagraphStyle("h1", parent=_styles["Heading1"], fontSize=16, spaceAfter=2)
+H2 = ParagraphStyle("h2", parent=_styles["Heading2"], fontSize=12, spaceBefore=10, spaceAfter=4)
+TEXT = ParagraphStyle("t", parent=_styles["Normal"], fontSize=9, leading=12)
+KLEIN = ParagraphStyle("k", parent=TEXT, fontSize=8, leading=10, textColor=colors.HexColor("#555555"))
+
+
+def _dt(text):
+    return datetime.fromisoformat(text) if text else None
+
+
+def _min(td):
+    return int(round(td.total_seconds() / 60))
+
+
+def _dauer(minuten):
+    h, m = divmod(int(minuten), 60)
+    return f"{h} h {m:02d} min" if h else f"{m} min"
+
+
+def tagebuch_abschnitte(eintraege, tag):
+    """Zeitabschnitte (start, ende, zustand) eines Tages aus den Einträgen."""
+    beginn = datetime.combine(tag, datetime.min.time())
+    ende_tag = beginn + timedelta(days=1)
+    punkte = [(_dt(e["zeit"]), e["zustand"]) for e in eintraege
+              if e["zustand"] in ZUSTAENDE and _dt(e["zeit"]).date() == tag]
+    abschnitte = []
+    for i, (zeit, zustand) in enumerate(punkte):
+        ende = min(zeit + timedelta(hours=GUELTIG_STUNDEN), ende_tag)
+        if i + 1 < len(punkte):
+            ende = min(ende, punkte[i + 1][0])
+        if ende > zeit:
+            abschnitte.append((zeit, ende, zustand))
+    return abschnitte
+
+
+class TagesZeile(Flowable):
+    """Eine Zeile der Tagesübersicht: Beweglichkeit als Balken, Einnahmen als Marken."""
+
+    HOEHE = 9 * mm
+
+    def __init__(self, tag, abschnitte, einnahmen, breite, kopf=False):
+        super().__init__()
+        self.tag, self.abschnitte, self.einnahmen = tag, abschnitte, einnahmen
+        self.breite, self.kopf = breite, kopf
+        self.height = 6 * mm if kopf else self.HOEHE
+
+    def wrap(self, *args):
+        return self.breite, self.height
+
+    def _x(self, dt):
+        links, rechts = 24 * mm, self.breite
+        stunden = dt.hour + dt.minute / 60 + dt.second / 3600
+        if dt.date() > self.tag:
+            stunden = 24
+        stunden = max(TAG_VON, min(TAG_BIS, stunden))
+        return links + (stunden - TAG_VON) / (TAG_BIS - TAG_VON) * (rechts - links)
+
+    def draw(self):
+        c = self.canv
+        links = 24 * mm
+        if self.kopf:
+            c.setFont("Helvetica", 7)
+            c.setFillColor(colors.HexColor("#555555"))
+            for h in range(TAG_VON, TAG_BIS + 1, 2):
+                x = self._x(datetime.combine(self.tag, datetime.min.time()) + timedelta(hours=h))
+                c.drawCentredString(x, 1.5 * mm, f"{h:02d}")
+            return
+        h = self.HOEHE
+        balken_y, balken_h = 2.2 * mm, 3.6 * mm
+        # Beschriftung
+        c.setFont("Helvetica-Bold" if self.tag.weekday() >= 5 else "Helvetica", 8)
+        c.setFillColor(colors.black)
+        c.drawString(0, balken_y + 0.8 * mm,
+                     f"{WOCHENTAGE[self.tag.weekday()]} {self.tag.strftime('%d.%m.')}")
+        # Hintergrund und Raster
+        c.setFillColor(colors.HexColor("#f4f4f4"))
+        c.rect(links, balken_y, self.breite - links, balken_h, stroke=0, fill=1)
+        c.setStrokeColor(colors.HexColor("#d0d0d0"))
+        c.setLineWidth(0.3)
+        for stunde in range(TAG_VON, TAG_BIS + 1, 2):
+            x = self._x(datetime.combine(self.tag, datetime.min.time()) + timedelta(hours=stunde))
+            c.line(x, balken_y - 0.6 * mm, x, h - 0.4 * mm)
+        # Beweglichkeit
+        for start, ende, zustand in self.abschnitte:
+            x1, x2 = self._x(start), self._x(ende)
+            if x2 > x1:
+                c.setFillColor(FARBEN[zustand])
+                c.rect(x1, balken_y, x2 - x1, balken_h, stroke=0, fill=1)
+        # Einnahmen: geplant = grauer Strich, genommen = schwarzes Dreieck,
+        # verpasst/ausgelassen = rotes Kreuz
+        oben = balken_y + balken_h + 0.6 * mm
+        for e in self.einnahmen:
+            if e["geplant"]:
+                xg = self._x(_dt(e["geplant"]))
+                c.setStrokeColor(colors.HexColor("#9e9e9e"))
+                c.setLineWidth(0.8)
+                c.line(xg, balken_y, xg, balken_y + balken_h)
+            if e["status"] == "genommen" and e["zeitpunkt"]:
+                x = self._x(_dt(e["zeitpunkt"]))
+                c.setFillColor(colors.black if e["geplant"] else colors.HexColor("#1e88e5"))
+                p = c.beginPath()
+                p.moveTo(x, oben)
+                p.lineTo(x - 1.4 * mm, oben + 2.2 * mm)
+                p.lineTo(x + 1.4 * mm, oben + 2.2 * mm)
+                p.close()
+                c.drawPath(p, stroke=0, fill=1)
+            elif e["status"] in ("verpasst", "ausgelassen") and e["geplant"]:
+                x = self._x(_dt(e["geplant"]))
+                c.setStrokeColor(colors.HexColor("#c62828"))
+                c.setLineWidth(1)
+                c.line(x - 1.2 * mm, oben, x + 1.2 * mm, oben + 2.2 * mm)
+                c.line(x - 1.2 * mm, oben + 2.2 * mm, x + 1.2 * mm, oben)
+
+
+def _legende(breite):
+    eintraege = [(FARBEN["on"], "ON – gut beweglich"), (FARBEN["off"], "OFF – unbeweglich"),
+                 (FARBEN["dyskinesie"], "ON mit Überbewegungen"), (FARBEN["schlaf"], "Schlaf")]
+    zellen = []
+    for farbe, text in eintraege:
+        zellen += ["", text]
+    t = Table([zellen], colWidths=[4 * mm, 36 * mm] * 4, rowHeights=[5 * mm])
+    stil = [("FONTSIZE", (0, 0), (-1, -1), 7.5), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("LEFTPADDING", (0, 0), (-1, -1), 2)]
+    for i, (farbe, _) in enumerate(eintraege):
+        stil.append(("BACKGROUND", (i * 2, 0), (i * 2, 0), farbe))
+    t.setStyle(TableStyle(stil))
+    return [t, Paragraph(
+        "Schwarzes Dreieck = Einnahme laut Plan (Zeitpunkt der Bestätigung), blaues Dreieck = "
+        "zusätzliche Einnahme, grauer Strich = geplanter Zeitpunkt, rotes Kreuz = ausgelassen/verpasst. "
+        f"Ein Tagebucheintrag gilt bis zum nächsten Eintrag, höchstens {GUELTIG_STUNDEN} Stunden.",
+        KLEIN)]
+
+
+def erstellen(db, von, bis, name="", puenktlich_minuten=15, jetzt=None):
+    """Erzeugt den Bericht für die Tage von..bis (date) und gibt die PDF-Bytes zurück."""
+    jetzt = jetzt or datetime.now()
+    puffer = io.BytesIO()
+    doc = SimpleDocTemplate(puffer, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm,
+                            topMargin=14 * mm, bottomMargin=14 * mm,
+                            title="Medikamenten- und Beweglichkeitsprotokoll",
+                            author=name or "Home Assistant")
+    breite = A4[0] - 30 * mm
+    teile = []
+
+    von_t, bis_t = von.isoformat(), (bis + timedelta(days=1)).isoformat()
+    einnahmen = db.einnahmen_zeitraum(von_t, bis_t)
+    tagebuch = db.tagebuch(von_t, bis_t)
+    tage = [von + timedelta(days=i) for i in range((bis - von).days + 1)]
+
+    teile.append(Paragraph("Medikamenten- und Beweglichkeitsprotokoll", H1))
+    kopf = f"{name} · " if name else ""
+    teile.append(Paragraph(
+        f"{kopf}Zeitraum {von.strftime('%d.%m.%Y')} – {bis.strftime('%d.%m.%Y')} "
+        f"({len(tage)} Tage) · erstellt am {jetzt.strftime('%d.%m.%Y %H:%M')}", TEXT))
+
+    # --- Aktueller Plan ---------------------------------------------------
+    teile.append(Paragraph("Aktueller Einnahmeplan", H2))
+    plan = db.plan()
+    if plan:
+        je_medikament = {}
+        for p in plan:
+            je_medikament.setdefault(p["medikament_id"], []).append(p)
+        zeilen = [["Medikament", "Einnahmezeiten", "Hinweise"]]
+        for mid, eintraege in je_medikament.items():
+            m = db.medikament(mid)
+            zeiten = []
+            for p in eintraege:
+                t = f"{p['uhrzeit']}  {menge_text(p['menge'], p['einheit'])}"
+                if set(p["wochentage"]) != set("0123456"):
+                    t += " (" + ", ".join(WOCHENTAGE[int(w)] for w in sorted(p["wochentage"])) + ")"
+                zeiten.append(t)
+            hinweise = []
+            if m["essen_vorher_min"]:
+                hinweise.append(f"{m['essen_vorher_min']} Min. vorher nichts essen")
+            if m["essen_nachher_min"]:
+                hinweise.append(f"{m['essen_nachher_min']} Min. danach nichts essen")
+            if m["hinweis"]:
+                hinweise.append(m["hinweis"])
+            zeilen.append([Paragraph(f"<b>{m['name']}</b> {m['staerke']}", TEXT),
+                           Paragraph("<br/>".join(zeiten), TEXT),
+                           Paragraph("<br/>".join(hinweise), TEXT)])
+        t = Table(zeilen, colWidths=[55 * mm, 55 * mm, breite - 110 * mm], repeatRows=1)
+        t.setStyle(_tabellenstil())
+        teile.append(t)
+    else:
+        teile.append(Paragraph("Kein Plan hinterlegt.", TEXT))
+
+    # --- Einnahmetreue ----------------------------------------------------
+    teile.append(Paragraph("Einnahmetreue", H2))
+    geplant = [e for e in einnahmen if e["geplant"] and e["status"] != "offen"]
+    genommen = [e for e in geplant if e["status"] == "genommen"]
+    abweichungen = [_min(_dt(e["zeitpunkt"]) - _dt(e["geplant"])) for e in genommen]
+    puenktlich = sum(1 for a in abweichungen if abs(a) <= puenktlich_minuten)
+    spaet = [a for a in abweichungen if a > puenktlich_minuten]
+    frueh = [a for a in abweichungen if a < -puenktlich_minuten]
+    zusaetzlich = [e for e in einnahmen if not e["geplant"]]
+
+    def anteil(n):
+        return f"{n} ({round(100 * n / len(geplant))} %)" if geplant else str(n)
+
+    werte = [
+        ["Geplante Einnahmen", str(len(geplant))],
+        [f"Pünktlich (± {puenktlich_minuten} Min.)", anteil(puenktlich)],
+        ["Verspätet", anteil(len(spaet)) + (f" · Ø {_dauer(sum(spaet) / len(spaet))} später"
+                                             if spaet else "")],
+        ["Zu früh", anteil(len(frueh))],
+        ["Ausgelassen", anteil(sum(1 for e in geplant if e["status"] == "ausgelassen"))],
+        ["Verpasst (nicht bestätigt)", anteil(sum(1 for e in geplant if e["status"] == "verpasst"))],
+        ["Zusätzliche Einnahmen", str(len(zusaetzlich))],
+    ]
+    # Anteile der Beweglichkeit aus dem Tagebuch
+    summen = {k: 0 for k in ZUSTAENDE}
+    for tag in tage:
+        for start, ende, zustand in tagebuch_abschnitte(tagebuch, tag):
+            summen[zustand] += _min(ende - start)
+    wach = summen["on"] + summen["off"] + summen["dyskinesie"]
+    if wach:
+        werte.append(["Tagebuch (erfasste Wachzeit)", _dauer(wach)])
+        for k in ("on", "dyskinesie", "off"):
+            werte.append([f"   {ZUSTAENDE[k]}",
+                          f"{_dauer(summen[k])} ({round(100 * summen[k] / wach)} %)"])
+    t = Table(werte, colWidths=[70 * mm, breite - 70 * mm])
+    t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9),
+                           ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#e0e0e0")),
+                           ("TOPPADDING", (0, 0), (-1, -1), 2),
+                           ("BOTTOMPADDING", (0, 0), (-1, -1), 2)]))
+    teile.append(t)
+
+    # --- Tagesübersicht ---------------------------------------------------
+    teile.append(Paragraph("Tagesübersicht", H2))
+    teile.extend(_legende(breite))
+    teile.append(Spacer(1, 2 * mm))
+    teile.append(TagesZeile(tage[0], [], [], breite, kopf=True))
+    for tag in tage:
+        tag_t = tag.isoformat()
+        e_tag = [e for e in einnahmen if (e["geplant"] or e["zeitpunkt"] or "").startswith(tag_t)]
+        teile.append(TagesZeile(tag, tagebuch_abschnitte(tagebuch, tag), e_tag, breite))
+
+    # --- Einzelaufstellung ------------------------------------------------
+    teile.append(Paragraph("Einzelaufstellung der Einnahmen", H2))
+    zeilen = [["Datum", "Geplant", "Medikament", "Menge", "Bestätigt", "Abweichung", "Status"]]
+    jetzt_t = jetzt.strftime("%Y-%m-%dT%H:%M")
+    einzeln = [e for e in einnahmen if e["status"] != "offen" or (e["geplant"] or "") <= jetzt_t]
+    for e in einzeln:
+        bezug = e["geplant"] or e["zeitpunkt"]
+        d = _dt(bezug)
+        bestaetigt = _dt(e["zeitpunkt"]).strftime("%H:%M") if e["zeitpunkt"] else ""
+        abw = ""
+        if e["geplant"] and e["status"] == "genommen" and e["zeitpunkt"]:
+            a = _min(_dt(e["zeitpunkt"]) - _dt(e["geplant"]))
+            abw = f"{a:+d} Min." if a else "0"
+        zeilen.append([f"{WOCHENTAGE[d.weekday()]} {d.strftime('%d.%m.')}",
+                       d.strftime("%H:%M") if e["geplant"] else "–",
+                       Paragraph(e["name"], TEXT), menge_text(e["menge"], e["einheit"]),
+                       bestaetigt, abw,
+                       STATUS.get(e["status"], e["status"]) if e["geplant"] else "zusätzlich"])
+    if len(zeilen) == 1:
+        teile.append(Paragraph("Keine Einnahmen im Zeitraum.", TEXT))
+    else:
+        t = Table(zeilen, colWidths=[18 * mm, 15 * mm, breite - 116 * mm, 22 * mm, 18 * mm,
+                                     20 * mm, 23 * mm], repeatRows=1)
+        stil = _tabellenstil()
+        for i, e in enumerate(einzeln, start=1):
+            if e["status"] in ("verpasst", "ausgelassen"):
+                stil.add("TEXTCOLOR", (6, i), (6, i), colors.HexColor("#c62828"))
+        t.setStyle(stil)
+        teile.append(t)
+
+    # --- Notizen ----------------------------------------------------------
+    notizen = [e for e in tagebuch if e["notiz"]]
+    if notizen:
+        teile.append(Paragraph("Notizen aus dem Tagebuch", H2))
+        zeilen = [["Zeit", "Zustand", "Notiz"]]
+        for e in notizen:
+            d = _dt(e["zeit"])
+            zeilen.append([f"{WOCHENTAGE[d.weekday()]} {d.strftime('%d.%m. %H:%M')}",
+                           ZUSTAENDE.get(e["zustand"], ""), Paragraph(e["notiz"], TEXT)])
+        t = Table(zeilen, colWidths=[30 * mm, 40 * mm, breite - 70 * mm], repeatRows=1)
+        t.setStyle(_tabellenstil())
+        teile.append(KeepTogether(t) if len(zeilen) < 15 else t)
+
+    def fusszeile(canvas, doc_):
+        canvas.saveState()
+        canvas.setFont("Helvetica", 7)
+        canvas.setFillColor(colors.HexColor("#777777"))
+        canvas.drawString(15 * mm, 8 * mm, "Selbst erfasste Daten (Home Assistant · Add-on Medikamente)")
+        canvas.drawRightString(A4[0] - 15 * mm, 8 * mm, f"Seite {doc_.page}")
+        canvas.restoreState()
+
+    doc.build(teile, onFirstPage=fusszeile, onLaterPages=fusszeile)
+    return puffer.getvalue()
+
+
+def _tabellenstil():
+    return TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eeeeee")),
+        ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#dddddd")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("TOPPADDING", (0, 0), (-1, -1), 2),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ])
+
+
+def dateiname(von, bis):
+    return f"medikamente_{von.isoformat()}_bis_{bis.isoformat()}.pdf"
+
+
+def zeitraum_pruefen(von: date, bis: date):
+    if bis < von:
+        raise ValueError("„Bis“ liegt vor „Von“")
+    if (bis - von).days > 366:
+        raise ValueError("Höchstens 366 Tage")

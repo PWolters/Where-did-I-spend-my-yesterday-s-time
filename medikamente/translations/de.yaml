@@ -1,0 +1,79 @@
+configuration:
+  name:
+    name: Name
+    description: Für Ansagen, Anrufe und Mitteilungen an Kontakte.
+  benachrichtigen:
+    name: Mitteilungen an
+    description: Dein Notify-Dienst, z. B. notify.mobile_app_peters_iphone_17.
+  person:
+    name: Person
+    description: Deine person-Entität (für „Durchsage nur zu Hause“).
+  vorab_erinnerung:
+    name: Hinweis vor der Einnahme
+    description: „Jetzt nichts mehr essen“, wenn beim Medikament ein Abstand vorher eingetragen ist.
+  stufe_kritisch_minuten:
+    name: Kritischer Push nach (Min.)
+    description: Klingelt auch im Stumm-Modus. 0 = nie.
+  wiederholen_minuten:
+    name: Wiederholen alle (Min.)
+    description: 0 = nicht wiederholen.
+  stufe_durchsage_minuten:
+    name: Durchsage nach (Min.)
+    description: 0 = nie.
+  durchsage_lautsprecher:
+    name: Lautsprecher
+    description: media_player-Entitäten für die Durchsage.
+  durchsage_nur_zuhause:
+    name: Durchsage nur zu Hause
+  tts_entity:
+    name: TTS-Dienst
+    description: z. B. tts.home_assistant_cloud
+  tts_sprache:
+    name: TTS-Sprache
+    description: z. B. de-DE
+  stufe_anruf_minuten:
+    name: Anruf nach (Min.)
+    description: 0 = nie.
+  anruf_modus:
+    name: Anruf über
+    description: aus, ha_sip oder skript
+  ha_sip_addon:
+    name: ha-sip Add-on
+    description: Slug, meist c7744bff_ha-sip
+  anruf_nummer:
+    name: Anrufnummer
+    description: Im ha-sip-Format, z. B. sip:+49171…@anbieter
+  anruf_skript:
+    name: Anruf-Skript
+    description: 'Bei Modus „skript“, z. B. script.anruf. Variablen: nachricht, prioritaet, geplant, medikamente.'
+  stufe_kontakte_minuten:
+    name: Kontakte nach (Min.)
+    description: 0 = nie.
+  kontakte:
+    name: Kontakte
+    description: Notify-Dienste, die bei ausbleibender Bestätigung informiert werden und für dich bestätigen können.
+  verpasst_nach_minuten:
+    name: Verpasst nach (Min.)
+    description: Danach gilt die Einnahme als verpasst.
+  schlummern_minuten:
+    name: „Später“ (Min.)
+  puenktlich_minuten:
+    name: Pünktlich ± (Min.)
+    description: Toleranz im Bericht.
+  vorrat_warnung_tage:
+    name: Vorratswarnung ab (Tage)
+    description: 0 = aus.
+  vorrat_uhrzeit:
+    name: Vorratswarnung um
+    description: HH:MM
+  tagebuch_abfrage_stunden:
+    name: Tagebuch-Abfrage alle (Std.)
+    description: 0 = aus.
+  tagebuch_von:
+    name: Tagebuch-Abfrage ab
+    description: HH:MM
+  tagebuch_bis:
+    name: Tagebuch-Abfrage bis
+    description: HH:MM
+  log_level:
+    name: Log-Level
