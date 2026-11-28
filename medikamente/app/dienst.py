@@ -38,7 +38,25 @@ AUSWAHL_FELDER = {
     "durchsage_lautsprecher": [],
     "tts_entity": "",
     "kontakte": [],
+    "whatsapp_ich": "",            # eigene Nummer, z. B. +49171…
+    "whatsapp_ich_stufe": 0,       # 0 = aus, 1 = mit der Erinnerung, 2 = ab kritisch
+    "whatsapp_kontakte": [],       # [{"name": "Barra", "nummer": "+49…"}]
+    "whatsapp_knoepfe": False,     # Knöpfe statt Antwort-Text (nicht jede WhatsApp-Version)
 }
+
+# Antworten per WhatsApp, die als Bestätigung bzw. „später“ gelten
+WA_GENOMMEN = {"genommen", "erledigt", "eingenommen"}
+WA_SPAETER = {"später", "spaeter"}
+WA_FENSTER_STUNDEN = 4
+
+
+def wa_nummer(text):
+    """Telefonnummer oder WhatsApp-ID → nur Ziffern mit Ländervorwahl."""
+    t = str(text or "").split("@")[0].split(":")[0].strip()
+    ziffern = re.sub(r"\D", "", t)
+    if t.startswith("00"):
+        ziffern = ziffern[2:]
+    return ziffern
 
 
 def zahl(wert):
@@ -96,6 +114,7 @@ class Dienst:
         self.sperre = asyncio.Lock()
         self.addon_slug = "local_medikamente"
         self._sensor_auffrischen = datetime.min
+        self._wa_wartet = {}       # Nummer → {geplant, rolle, zeit}
 
     async def starten(self):
         try:
@@ -133,6 +152,28 @@ class Dienst:
             if k not in werte:
                 continue
             wert = werte[k]
+            if k == "whatsapp_kontakte":
+                if not isinstance(wert, list):
+                    raise ValueError("WhatsApp-Kontakte müssen eine Liste sein")
+                liste = []
+                for eintrag in wert:
+                    nummer = str((eintrag or {}).get("nummer") or "").strip()
+                    if not nummer:
+                        continue
+                    if not _wa_gueltig(nummer):
+                        raise ValueError(f"WhatsApp-Nummer bitte international, z. B. +49171…: {nummer}")
+                    liste.append({"name": str(eintrag.get("name") or "").strip()[:40],
+                                  "nummer": nummer})
+                neu[k] = liste
+                continue
+            if isinstance(standard, bool):
+                neu[k] = bool(wert)
+                continue
+            if isinstance(standard, int):
+                neu[k] = int(wert or 0)
+                if neu[k] not in (0, 1, 2):
+                    raise ValueError("Ungültige WhatsApp-Stufe")
+                continue
             if isinstance(standard, list):
                 if not isinstance(wert, list):
                     raise ValueError(f"{k} muss eine Liste sein")
@@ -146,6 +187,8 @@ class Dienst:
             raise ValueError("Ungültiger Kontakt")
         if any(not m.startswith("media_player.") for m in neu["durchsage_lautsprecher"]):
             raise ValueError("Ungültiger Lautsprecher")
+        if neu["whatsapp_ich"] and not _wa_gueltig(neu["whatsapp_ich"]):
+            raise ValueError("Eigene WhatsApp-Nummer bitte international, z. B. +49171…")
         tmp = EINSTELLUNGEN_DATEI + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(neu, f, ensure_ascii=False, indent=2)
@@ -175,7 +218,10 @@ class Dienst:
             key=lambda x: (not x["sonos"], x["name"].lower()))
 
         notify = []
+        whatsapp = False
         for domain in await self.ha.dienste():
+            if domain.get("domain") == "whatsapp":
+                whatsapp = "send_message" in (domain.get("services") or {})
             if domain.get("domain") != "notify":
                 continue
             for dienst in sorted(domain.get("services") or {}):
@@ -190,6 +236,7 @@ class Dienst:
             "lautsprecher": lautsprecher,
             "personen": sorted(({"id": e, "name": n} for e, n in namen.items()
                                 if e.startswith("person.")), key=lambda x: x["name"].lower()),
+            "whatsapp": whatsapp,
             "tts": sorted(({"id": e, "name": n} for e, n in namen.items()
                            if e.startswith("tts.")), key=lambda x: x["name"].lower()),
         }
@@ -319,7 +366,7 @@ class Dienst:
             stufen.append((3, int(o["stufe_durchsage_minuten"])))
         if o.get("stufe_anruf_minuten") and o.get("anruf_modus", "aus") != "aus":
             stufen.append((4, int(o["stufe_anruf_minuten"])))
-        if o.get("stufe_kontakte_minuten") and o.get("kontakte"):
+        if o.get("stufe_kontakte_minuten") and (o.get("kontakte") or o.get("whatsapp_kontakte")):
             stufen.append((5, int(o["stufe_kontakte_minuten"])))
         return stufen
 
@@ -339,6 +386,8 @@ class Dienst:
             await self._anruf(geplant, zeilen)
         elif nr == 5:
             await self._kontakte(geplant, zeilen)
+        if nr == int(self.o.get("whatsapp_ich_stufe") or 0) and self.o.get("whatsapp_ich"):
+            await self._whatsapp_ich(geplant, zeilen)
         await self.ha.event_ausloesen("medikamente_erinnerung", {
             "geplant": geplant, "stufe": nr, "stufe_name": STUFEN[nr],
             "medikamente": self._medikamentliste(zeilen)})
@@ -425,6 +474,91 @@ class Dienst:
             await self.push(kontakt, "⚠️ Medikamente nicht bestätigt", text,
                             f"medi_k_{geplant}", self._aktionen(geplant, kontakt=True),
                             kritisch=True)
+        for k in self.o.get("whatsapp_kontakte") or []:
+            anrede = f"Hallo {k['name']}, " if k.get("name") else ""
+            await self.whatsapp(
+                k["nummer"], f"⚠️ {anrede}{text}", geplant, rolle="kontakt",
+                hinweis="Antworte mit *genommen*, sobald die Medikamente genommen sind.",
+                knoepfe=[(f"MEDI_OKK_{geplant}", "✅ Genommen")])
+
+    # --- WhatsApp ---------------------------------------------------------
+
+    async def whatsapp(self, nummer, text, geplant=None, rolle=None, hinweis="", knoepfe=None):
+        """Sendet über die WhatsApp-Integration (FaserF/ha-whatsapp).
+        Mit geplant/rolle wird gemerkt, dass von dieser Nummer eine Antwort kommen darf."""
+        nummer = str(nummer).strip()
+        if "@g.us" not in nummer:
+            nummer = "+" + wa_nummer(nummer)      # „+49 171 …“ → „+49171…“
+        if knoepfe and self.o.get("whatsapp_knoepfe"):
+            ok = await self.ha.dienst_sicher("whatsapp", "send_buttons", {
+                "target": nummer, "message": text, "footer": "Medikamente",
+                "buttons": [{"id": i, "displayText": t} for i, t in knoepfe]})
+            if not ok:       # Knöpfe nicht unterstützt → normale Nachricht
+                ok = await self.ha.dienst_sicher("whatsapp", "send_message", {
+                    "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
+        else:
+            ok = await self.ha.dienst_sicher("whatsapp", "send_message", {
+                "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
+        if ok and geplant and rolle:
+            self._wa_wartet[wa_nummer(nummer)] = {"geplant": geplant, "rolle": rolle,
+                                                  "ziel": nummer, "zeit": self.jetzt()}
+        return ok
+
+    async def _whatsapp_ich(self, geplant, zeilen):
+        _, nachher, _ = self._essen_hinweise(zeilen)
+        text = (f"💊 *Medikamente {self.uhr(geplant)} Uhr*\n"
+                + "\n".join(self._medikamentliste(zeilen))
+                + (f"\nDanach {nachher} Min. nichts essen." if nachher else ""))
+        await self.whatsapp(self.o["whatsapp_ich"], text, geplant, rolle="ich",
+                            hinweis="Antworte mit *genommen* oder *später*.",
+                            knoepfe=[(f"MEDI_OK_{geplant}", "✅ Genommen"),
+                                     (f"MEDI_SPAETER_{geplant}", "⏰ Später")])
+
+    async def _whatsapp_kontakte_info(self, text):
+        for k in self.o.get("whatsapp_kontakte") or []:
+            await self.whatsapp(k["nummer"], text)
+
+    async def whatsapp_antwort(self, daten):
+        """Antwort aus whatsapp_message_received auswerten."""
+        nummer = wa_nummer(daten.get("from"))
+        wartet = self._wa_wartet.get(nummer)
+        if not wartet:
+            return
+        if self.jetzt() - wartet["zeit"] > timedelta(hours=WA_FENSTER_STUNDEN):
+            self._wa_wartet.pop(nummer, None)
+            return
+        befehl = None
+        geplant = wartet["geplant"]
+        knopf = str(daten.get("buttonId") or daten.get("selectedId") or "")
+        m = AKTION.match(knopf)
+        if m:
+            befehl, geplant = ("genommen" if m.group(1) in ("OK", "OKK") else
+                               "spaeter" if m.group(1) == "SPAETER" else None), m.group(2)
+        else:
+            inhalt = re.sub(r"[^\wäöüß]", " ", str(daten.get("content") or "").lower()).split()
+            if len(inhalt) <= 3:
+                if WA_GENOMMEN & set(inhalt):
+                    befehl = "genommen"
+                elif WA_SPAETER & set(inhalt) and wartet["rolle"] == "ich":
+                    befehl = "spaeter"
+        if not befehl:
+            return
+        if not self.db.termin_offen(geplant):
+            await self.whatsapp(wartet["ziel"], f"Die Medikamente von {self.uhr(geplant)} Uhr "
+                                                   f"sind bereits erledigt.")
+            self._wa_wartet.pop(nummer, None)
+            return
+        quelle = "whatsapp" if wartet["rolle"] == "ich" else "kontakt"
+        if befehl == "genommen":
+            await self.genommen(geplant, quelle)
+            await self.whatsapp(wartet["ziel"], f"✅ Bestätigt: Medikamente von "
+                                                f"{self.uhr(geplant)} Uhr.")
+            for n in [n for n, w in self._wa_wartet.items() if w["geplant"] == geplant]:
+                self._wa_wartet.pop(n, None)
+        else:
+            await self.spaeter(geplant, quelle)
+            await self.whatsapp(wartet["ziel"], f"⏰ Ok, ich erinnere in "
+                                                   f"{self.o.get('schlummern_minuten', 10)} Min. noch einmal.")
 
     # --- Takt -------------------------------------------------------------
 
@@ -508,6 +642,11 @@ class Dienst:
                         "nachgenommen werden soll, bitte an den ärztlichen Plan halten.\n"
                         + "\n".join(self._medikamentliste(zeilen)),
                         f"medi_{geplant}", zeitkritisch=False)
+        if max(z["stufe"] for z in zeilen) >= 5:
+            name = (self.o.get("name") or "").strip() or "Die Einnahme"
+            await self._whatsapp_kontakte_info(
+                f"❌ {name}: Medikamente von {self.uhr(geplant)} Uhr wurden nicht bestätigt "
+                f"und sind als verpasst eingetragen.")
         await self.ha.event_ausloesen("medikamente_verpasst", {
             "geplant": geplant, "medikamente": self._medikamentliste(zeilen)})
         _LOGGER.warning("Einnahme %s als verpasst eingetragen", geplant)
@@ -576,6 +715,9 @@ class Dienst:
                         await self.push(kontakt, "✅ Medikamente genommen",
                                         f"{name}: Medikamente von {self.uhr(g)} Uhr bestätigt.",
                                         f"medi_k_ok_{g}", zeitkritisch=False)
+                    if quelle != "kontakt":
+                        await self._whatsapp_kontakte_info(
+                            f"✅ {name}: Medikamente von {self.uhr(g)} Uhr bestätigt.")
                 await self.ha.event_ausloesen("medikamente_genommen", {
                     "geplant": g, "quelle": quelle,
                     "verspaetung_minuten": int((jetzt - self.lokal(g)).total_seconds() // 60),
@@ -666,6 +808,9 @@ class Dienst:
     # --- Ereignisse aus HA ------------------------------------------------
 
     async def ereignis(self, typ, daten):
+        if typ == "whatsapp_message_received":
+            await self.whatsapp_antwort(daten)
+            return
         if typ != "mobile_app_notification_action":
             return
         aktion = str(daten.get("action") or "")
@@ -845,6 +990,11 @@ class Dienst:
                 "friendly_name": "Beweglichkeit (Tagebuch)", "icon": "mdi:walk",
                 "bezeichnung": ZUSTAENDE.get(letzter["zustand"]),
                 "eingetragen": self.lokal(letzter["zeit"]).isoformat()})
+
+
+def _wa_gueltig(nummer):
+    t = str(nummer).strip()
+    return (t.startswith("+") or t.startswith("00")) and 8 <= len(wa_nummer(t)) <= 15
 
 
 def _notify_name(dienst):

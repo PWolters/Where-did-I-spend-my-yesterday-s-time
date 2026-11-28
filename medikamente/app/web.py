@@ -288,7 +288,8 @@ def app_erstellen(d):
             fehler = None
         except Exception as e:
             _LOGGER.warning("Auswahllisten nicht ladbar: %s", e)
-            listen, fehler = {"notify": [], "lautsprecher": [], "personen": [], "tts": []}, str(e)
+            listen, fehler = {"notify": [], "lautsprecher": [], "personen": [], "tts": [],
+                              "whatsapp": False}, str(e)
         return web.json_response({"ok": True, "werte": d.einstellungen(), "listen": listen,
                                   "fehler": fehler})
 
@@ -316,7 +317,17 @@ def app_erstellen(d):
 
     @routes.post("/api/test")
     async def test(request):
-        nr = int((await request.json()).get("stufe") or 1)
+        stufe = (await request.json()).get("stufe")
+        if stufe == "whatsapp":
+            ziele = ([d.o["whatsapp_ich"]] if d.o.get("whatsapp_ich") else []) + \
+                    [k["nummer"] for k in d.o.get("whatsapp_kontakte") or []]
+            if not ziele:
+                raise ValueError("Keine WhatsApp-Nummer eingetragen")
+            for z in ziele:
+                if not await d.whatsapp(z, "🧪 Test vom Add-on Medikamente – WhatsApp kommt an."):
+                    raise ValueError(f"Senden an {z} fehlgeschlagen – siehe Protokoll")
+            return web.json_response({"ok": True, "meldung": f"Gesendet an {', '.join(ziele)}"})
+        nr = int(stufe or 1)
         if nr not in (1, 2, 3, 4, 5):
             raise ValueError("Unbekannte Stufe")
         jetzt = d.jetzt()

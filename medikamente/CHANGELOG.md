@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+- WhatsApp (Integration FaserF/ha-whatsapp): Erinnerung an die eigene Nummer (mit der ersten oder ab der kritischen Erinnerung) und an Kontakte bei der Stufe „Kontakte“
+- Bestätigen per WhatsApp-Antwort „genommen“ bzw. „später“ oder per Knopf; nur von Nummern, die gerade erinnert wurden
+- Kontakte bekommen per WhatsApp Bescheid, wenn bestätigt oder verpasst wurde
+- Einstellungen und Test-Knopf „WhatsApp“ in der Weboberfläche
+
 ## 1.1.1
 - Behoben: Antippen der Mitteilung führte in der Companion-App zu „Verbindung wurde getrennt“ – die Mitteilung öffnet jetzt die Medikamente-Seite über den Seitenleisten-Pfad
 

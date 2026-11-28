@@ -225,6 +225,29 @@
       <div class="info">Werden informiert, wenn eine Einnahme nicht bestätigt wird, und können für dich bestätigen.</div>
       <div class="auswahl" id="eKontakte" style="margin-top:8px"></div>
     </div>
+    <div class="karte">
+      <h2>WhatsApp</h2>
+      <div class="info" id="waFehlt" hidden>Die WhatsApp-Integration (whatsapp.send_message) wurde in Home Assistant nicht gefunden.</div>
+      <label class="feld">Meine Nummer
+        <input type="tel" id="waIch" placeholder="+49171…">
+      </label>
+      <label class="feld">WhatsApp an mich
+        <select id="waStufe">
+          <option value="0">aus</option>
+          <option value="1">gleich mit der ersten Erinnerung</option>
+          <option value="2">ab der kritischen Erinnerung</option>
+        </select>
+      </label>
+      <div class="feld">Kontakte per WhatsApp (bei der Stufe „Kontakte“)
+        <div id="waKontakte"></div>
+        <button class="klein" id="waPlus" style="margin-top:6px">+ Kontakt</button>
+      </div>
+      <label class="feld" style="display:flex;gap:10px;align-items:center;color:var(--text)">
+        <input type="checkbox" id="waKnoepfe" style="width:22px;height:22px;min-height:0;flex:none">
+        Knöpfe statt Antwort-Text (nicht jede WhatsApp-Version zeigt sie)
+      </label>
+      <div class="info">Bestätigen per Antwort <b>genommen</b> (oder <b>später</b>). Hinweis: Ist die Integration mit deinem eigenen WhatsApp-Konto verknüpft, klingeln Nachrichten an dich selbst nicht – dann lieber nur für Kontakte nutzen.</div>
+    </div>
     <button class="primaer gross" id="eSpeichern">Speichern</button>
     <div class="meldung" id="eMeldung"></div>
     <div class="info" style="margin-top:14px">Zeiten der Eskalationsstufen, Anruf und Tagebuch-Abfrage stellst du in der Konfiguration des Add-ons ein.</div>
@@ -258,6 +281,7 @@
       <div class="reihe" style="margin-top:8px">
         <button data-stufe="4">Anruf</button>
         <button data-stufe="5">Kontakte</button>
+        <button data-stufe="whatsapp">WhatsApp</button>
       </div>
       <div class="meldung" id="testMeldung"></div>
     </div>
@@ -576,14 +600,34 @@ async function ladeEinstellungen() {
   if (!sonos.length) $("eWeitereBox").open = true;
   if (weitere.some(x => w.durchsage_lautsprecher.includes(x.id))) $("eWeitereBox").open = true;
   haken($("eKontakte"), l.notify, w.kontakte, "kontakt");
+  $("waFehlt").hidden = l.whatsapp !== false || !!j.fehler;
+  $("waIch").value = w.whatsapp_ich || "";
+  $("waStufe").value = String(w.whatsapp_ich_stufe || 0);
+  $("waKnoepfe").checked = !!w.whatsapp_knoepfe;
+  $("waKontakte").innerHTML = "";
+  (w.whatsapp_kontakte || []).forEach(k => waZeile(k.name, k.nummer));
   if (j.fehler) melden("eMeldung", "Listen nicht vollständig: " + j.fehler, true);
 }
+function waZeile(name, nummer) {
+  const z = document.createElement("div");
+  z.className = "reihe wa"; z.style.marginTop = "6px";
+  z.innerHTML = `<input type="text" placeholder="Name" value="${esc(name || "")}" style="flex:1">
+    <input type="tel" placeholder="+49171…" value="${esc(nummer || "")}" style="flex:1.4">
+    <button class="klein gefahr" style="flex:none">✕</button>`;
+  z.querySelector("button").onclick = () => z.remove();
+  $("waKontakte").appendChild(z);
+}
+$("waPlus").onclick = () => waZeile("", "");
 $("eSpeichern").onclick = async () => {
   const werte = (name) => [...document.querySelectorAll(`input[name=${name}]:checked`)].map(c => c.value);
   try {
     await api("POST", "api/einstellungen", {
       benachrichtigen: $("eNotify").value, person: $("ePerson").value, tts_entity: $("eTts").value,
-      durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt")});
+      durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt"),
+      whatsapp_ich: $("waIch").value, whatsapp_ich_stufe: Number($("waStufe").value),
+      whatsapp_knoepfe: $("waKnoepfe").checked,
+      whatsapp_kontakte: [...document.querySelectorAll("#waKontakte .wa")].map(z => {
+        const i = z.querySelectorAll("input"); return {name: i[0].value, nummer: i[1].value}; })});
     melden("eMeldung", "Gespeichert");
   } catch (e) { melden("eMeldung", e.message, true); }
 };

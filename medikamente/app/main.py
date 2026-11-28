@@ -124,7 +124,8 @@ async def main():
 
         await asyncio.gather(
             d.takt(),
-            ha.ereignisse_abonnieren(["mobile_app_notification_action"], d.ereignis),
+            ha.ereignisse_abonnieren(["mobile_app_notification_action", "whatsapp_message_received"],
+                                    d.ereignis),
             stdin_lesen(d),
         )
 

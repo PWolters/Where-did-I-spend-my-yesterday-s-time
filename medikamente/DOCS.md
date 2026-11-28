@@ -51,6 +51,28 @@ Nach `verpasst_nach_minuten` wird die Einnahme als **verpasst** eingetragen.
 Stufen mit `0` Minuten sind ausgeschaltet. Durchsage, Anruf und Kontakte
 laufen nur, wenn die nötigen Optionen ausgefüllt sind.
 
+### WhatsApp
+
+Mit der Integration [ha-whatsapp](https://github.com/FaserF/ha-whatsapp)
+(`whatsapp.send_message`) kann das Add-on zusätzlich per WhatsApp erinnern.
+Eingestellt wird das im Reiter **Einstellen**:
+
+- **Meine Nummer** und **WhatsApp an mich**: gleich mit der ersten oder ab
+  der kritischen Erinnerung.
+- **Kontakte per WhatsApp**: Name und Nummer; sie bekommen bei der Stufe
+  „Kontakte“ eine Nachricht und später Bescheid, ob bestätigt oder verpasst.
+- Nummern international eingeben, z. B. `+49171…`.
+
+Bestätigt wird mit der Antwort **genommen** (auch „erledigt“), verschoben mit
+**später**. Ausgewertet werden nur kurze Antworten (bis drei Wörter) von
+Nummern, die in den letzten 4 Stunden zu dieser Einnahme erinnert wurden.
+Optional lassen sich Knöpfe verwenden – nicht jede WhatsApp-Version zeigt sie,
+dann kommt automatisch die normale Nachricht.
+
+Ist die Integration mit deinem eigenen WhatsApp-Konto verknüpft, sind
+Nachrichten „an dich selbst“ stumm. Dann WhatsApp besser nur für Kontakte
+nutzen oder der Integration eine eigene Nummer geben.
+
 ### Abstand zum Essen
 
 Steht beim Medikament „vorher nichts essen“, kommt vorher ein Hinweis
