@@ -15,7 +15,7 @@ Home-Assistant-Add-on, das jeden Morgen eine Statusseite über den Vortag als PD
 Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories → hinzufügen:
 
 ```
-https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time
+https://github.com/PWolters/ha-addons
 ```
 
 Danach erscheinen **Statusbericht** und **Medikamente** im Add-on Store. Details zur Konfiguration in [statusbericht/DOCS.md](statusbericht/DOCS.md) und [medikamente/DOCS.md](medikamente/DOCS.md).

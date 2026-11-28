@@ -2,7 +2,7 @@ name: Medikamente
 version: "1.4.0"
 slug: medikamente
 description: Medikamentenpläne für mehrere Personen mit Einnahme-Erinnerungen, Eskalation, Vorrat, On/Off-Tagebuch und Bericht für den Arzt
-url: https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time/tree/main/medikamente
+url: https://github.com/PWolters/ha-addons/tree/main/medikamente
 arch:
   - aarch64
   - amd64
