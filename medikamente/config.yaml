@@ -1,5 +1,5 @@
 name: Medikamente
-version: "1.0.0"
+version: "1.1.0"
 slug: medikamente
 description: Medikamentenplan mit Einnahme-Erinnerungen, Eskalation, Vorrat, On/Off-Tagebuch und Bericht für den Arzt
 url: https://github.com/PWolters/Where-did-I-spend-my-yesterday-s-time/tree/main/medikamente
@@ -20,15 +20,11 @@ panel_title: Medikamente
 watchdog: tcp://[HOST]:[PORT:8099]
 options:
   name: ""
-  benachrichtigen: notify.mobile_app_peters_iphone_17
-  person: ""
   vorab_erinnerung: true
   stufe_kritisch_minuten: 10
   wiederholen_minuten: 10
   stufe_durchsage_minuten: 20
-  durchsage_lautsprecher: []
   durchsage_nur_zuhause: true
-  tts_entity: tts.home_assistant_cloud
   tts_sprache: de-DE
   stufe_anruf_minuten: 30
   anruf_modus: aus
@@ -36,7 +32,6 @@ options:
   anruf_nummer: ""
   anruf_skript: ""
   stufe_kontakte_minuten: 45
-  kontakte: []
   verpasst_nach_minuten: 120
   schlummern_minuten: 10
   puenktlich_minuten: 15
@@ -48,16 +43,11 @@ options:
   log_level: info
 schema:
   name: str?
-  benachrichtigen: match(^notify\.[a-z0-9_]+$)
-  person: str?
   vorab_erinnerung: bool
   stufe_kritisch_minuten: int(0,240)
   wiederholen_minuten: int(0,120)
   stufe_durchsage_minuten: int(0,240)
-  durchsage_lautsprecher:
-    - match(^media_player\.[a-z0-9_]+$)
   durchsage_nur_zuhause: bool
-  tts_entity: str?
   tts_sprache: str?
   stufe_anruf_minuten: int(0,240)
   anruf_modus: list(aus|ha_sip|skript)
@@ -65,8 +55,6 @@ schema:
   anruf_nummer: str?
   anruf_skript: str?
   stufe_kontakte_minuten: int(0,240)
-  kontakte:
-    - match(^notify\.[a-z0-9_]+$)
   verpasst_nach_minuten: int(15,720)
   schlummern_minuten: int(1,120)
   puenktlich_minuten: int(1,120)

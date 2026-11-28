@@ -4,7 +4,9 @@ Vorrat zählen, Tagebuch abfragen und Sensoren in Home Assistant pflegen.
 """
 
 import asyncio
+import json
 import logging
+import os
 import re
 from datetime import datetime, timedelta
 from urllib.parse import quote
@@ -27,6 +29,16 @@ STUFEN = {
 }
 
 TAKT_SEKUNDEN = 20
+
+# In der Weboberfläche gewählte Einstellungen (Auswahllisten aus Home Assistant)
+EINSTELLUNGEN_DATEI = os.environ.get("EINSTELLUNGEN_DATEI", "/data/einstellungen.json")
+AUSWAHL_FELDER = {
+    "benachrichtigen": "",
+    "person": "",
+    "durchsage_lautsprecher": [],
+    "tts_entity": "",
+    "kontakte": [],
+}
 
 
 def zahl(wert):
@@ -76,7 +88,8 @@ def slug(text):
 class Dienst:
 
     def __init__(self, optionen, ha, db):
-        self.o = optionen
+        self.o = dict(optionen)
+        self.o.update(self._einstellungen_laden(optionen))
         self.ha = ha
         self.db = db
         self.tz = ZoneInfo("Europe/Berlin")
@@ -93,6 +106,93 @@ class Dienst:
         self.addon_slug = await self.ha.addon_slug()
         _LOGGER.info("Zeitzone: %s, Add-on: %s, Mitteilungen an %s",
                      self.tz, self.addon_slug, self.o.get("benachrichtigen"))
+
+    # --- Einstellungen aus der Weboberfläche ------------------------------
+
+    @staticmethod
+    def _einstellungen_laden(optionen):
+        """Gespeicherte Auswahl laden. Fehlt die Datei, werden Werte aus den
+        Add-on-Optionen älterer Versionen übernommen."""
+        werte = {k: optionen.get(k, v) for k, v in AUSWAHL_FELDER.items()}
+        try:
+            with open(EINSTELLUNGEN_DATEI, encoding="utf-8") as f:
+                gespeichert = json.load(f)
+            werte.update({k: v for k, v in gespeichert.items() if k in AUSWAHL_FELDER})
+        except FileNotFoundError:
+            pass
+        except Exception as e:
+            _LOGGER.warning("Einstellungen nicht lesbar: %s", e)
+        return werte
+
+    def einstellungen(self):
+        return {k: self.o.get(k, v) for k, v in AUSWAHL_FELDER.items()}
+
+    def einstellungen_speichern(self, werte):
+        neu = self.einstellungen()
+        for k, standard in AUSWAHL_FELDER.items():
+            if k not in werte:
+                continue
+            wert = werte[k]
+            if isinstance(standard, list):
+                if not isinstance(wert, list):
+                    raise ValueError(f"{k} muss eine Liste sein")
+                wert = [str(x) for x in wert if str(x).strip()]
+            else:
+                wert = str(wert or "").strip()
+            neu[k] = wert
+        if neu["benachrichtigen"] and not neu["benachrichtigen"].startswith("notify."):
+            raise ValueError("Ungültiger Benachrichtigungsdienst")
+        if any(not k.startswith("notify.") for k in neu["kontakte"]):
+            raise ValueError("Ungültiger Kontakt")
+        if any(not m.startswith("media_player.") for m in neu["durchsage_lautsprecher"]):
+            raise ValueError("Ungültiger Lautsprecher")
+        tmp = EINSTELLUNGEN_DATEI + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(neu, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, EINSTELLUNGEN_DATEI)
+        self.o.update(neu)
+        _LOGGER.info("Einstellungen gespeichert: %s", json.dumps(neu, ensure_ascii=False))
+        return neu
+
+    async def auswahllisten(self):
+        """Notify-Dienste, Lautsprecher, Personen und TTS-Dienste aus Home Assistant."""
+        zustaende = await self.ha.zustaende()
+        namen = {z["entity_id"]: z.get("attributes", {}).get("friendly_name") or z["entity_id"]
+                 for z in zustaende}
+
+        sonos = set()
+        try:
+            for e in await self.ha.ws_befehl("config/entity_registry/list"):
+                labels = [str(x).lower() for x in e.get("labels") or []]
+                if e.get("platform") == "sonos" or "sonos" in labels:
+                    sonos.add(e["entity_id"])
+        except Exception as e:
+            _LOGGER.warning("Entitätsregister nicht lesbar (Sonos-Erkennung): %s", e)
+
+        lautsprecher = sorted(
+            ({"id": eid, "name": namen[eid], "sonos": eid in sonos}
+             for eid in namen if eid.startswith("media_player.")),
+            key=lambda x: (not x["sonos"], x["name"].lower()))
+
+        notify = []
+        for domain in await self.ha.dienste():
+            if domain.get("domain") != "notify":
+                continue
+            for dienst in sorted(domain.get("services") or {}):
+                if dienst in ("notify", "persistent_notification", "send_message"):
+                    continue
+                notify.append({"id": f"notify.{dienst}", "name": _notify_name(dienst),
+                               "app": dienst.startswith("mobile_app_")})
+        notify.sort(key=lambda x: (not x["app"], x["name"].lower()))
+
+        return {
+            "notify": notify,
+            "lautsprecher": lautsprecher,
+            "personen": sorted(({"id": e, "name": n} for e, n in namen.items()
+                                if e.startswith("person.")), key=lambda x: x["name"].lower()),
+            "tts": sorted(({"id": e, "name": n} for e, n in namen.items()
+                           if e.startswith("tts.")), key=lambda x: x["name"].lower()),
+        }
 
     # --- Zeit -------------------------------------------------------------
 
@@ -168,6 +268,10 @@ class Dienst:
 
     async def push(self, ziel, titel, text, tag, aktionen=None, kritisch=False,
                    zeitkritisch=True):
+        if not ziel:
+            _LOGGER.warning("Keine Mitteilung gesendet – in den Einstellungen ist kein "
+                            "Benachrichtigungsdienst gewählt (%s)", titel)
+            return False
         daten = {"tag": tag, "group": "medikamente", "url": self._panel_url(),
                  "clickAction": self._panel_url()}
         if aktionen:
@@ -186,6 +290,8 @@ class Dienst:
                                            {"title": titel, "message": text, "data": daten})
 
     async def push_loeschen(self, ziel, tag):
+        if not ziel:
+            return
         await self.ha.dienst_sicher("notify", self._notify_dienst(ziel),
                                     {"message": "clear_notification", "data": {"tag": tag}})
 
@@ -218,7 +324,7 @@ class Dienst:
         titel = f"💊 Medikamente {self.uhr(geplant)}"
         text = self._erinnerungstext(zeilen)
         tag = f"medi_{geplant}"
-        ziel = self.o["benachrichtigen"]
+        ziel = self.o.get("benachrichtigen", "")
         if nr == 1:
             await self.push(ziel, titel, text, tag, self._aktionen(geplant))
         elif nr == 2:
@@ -248,7 +354,7 @@ class Dienst:
         satz = (f"{self._anrede()}es ist Zeit für deine Medikamente von "
                 f"{self.uhr(geplant)} Uhr: {self._gesprochen(zeilen)}. "
                 f"Bitte bestätige die Einnahme.")
-        tts = o["tts_entity"]
+        tts = o.get("tts_entity") or ""
         sprache = o.get("tts_sprache") or "de-DE"
         medium = f"media-source://tts/{tts}?message={quote(satz)}&language={quote(sprache)}"
         await self.ha.dienst_sicher("media_player", "play_media", {
@@ -345,7 +451,7 @@ class Dienst:
         for t in self.db.faellige_termine(jetzt_t):
             self.db.termin_erledigt(t["id"])
             if self.lokal(t["zeit"]) > jetzt - timedelta(minutes=30):
-                await self.push(self.o["benachrichtigen"], t["titel"], t["text"],
+                await self.push(self.o.get("benachrichtigen", ""), t["titel"], t["text"],
                                 f"medi_termin_{t['id']}", zeitkritisch=False)
 
         await self._vorrat_pruefen(jetzt)
@@ -385,7 +491,7 @@ class Dienst:
             text = self._erinnerungstext(zeilen)
             if kritisch:
                 text = "Noch nicht bestätigt!\n" + text
-            await self.push(o["benachrichtigen"], f"💊 Medikamente {self.uhr(geplant)}", text,
+            await self.push(o.get("benachrichtigen", ""), f"💊 Medikamente {self.uhr(geplant)}", text,
                             f"medi_{geplant}", self._aktionen(geplant), kritisch=kritisch)
             self.db.ausfuehren("UPDATE einnahmen SET letzte_meldung = ? "
                                "WHERE geplant = ? AND status = 'offen'", jetzt_t, geplant)
@@ -394,7 +500,7 @@ class Dienst:
         self.db.ausfuehren("UPDATE einnahmen SET status = 'verpasst' "
                            "WHERE geplant = ? AND status = 'offen'", geplant)
         await self._mitteilungen_loeschen(geplant, zeilen)
-        await self.push(self.o["benachrichtigen"], f"Medikamente {self.uhr(geplant)} verpasst",
+        await self.push(self.o.get("benachrichtigen", ""), f"Medikamente {self.uhr(geplant)} verpasst",
                         "Nicht bestätigt – als verpasst eingetragen. Bei Unsicherheit, ob "
                         "nachgenommen werden soll, bitte an den ärztlichen Plan halten.\n"
                         + "\n".join(self._medikamentliste(zeilen)),
@@ -404,7 +510,7 @@ class Dienst:
         _LOGGER.warning("Einnahme %s als verpasst eingetragen", geplant)
 
     async def _mitteilungen_loeschen(self, geplant, zeilen):
-        await self.push_loeschen(self.o["benachrichtigen"], f"medi_{geplant}")
+        await self.push_loeschen(self.o.get("benachrichtigen", ""), f"medi_{geplant}")
         if max(z["stufe"] for z in zeilen) >= 5:
             for kontakt in self.o.get("kontakte") or []:
                 await self.push_loeschen(kontakt, f"medi_k_{geplant}")
@@ -427,7 +533,7 @@ class Dienst:
             if zeitpunkt <= jetzt < zeitpunkt + timedelta(minutes=10) \
                     and not self.db.schon_gesendet(schluessel):
                 self.db.als_gesendet(schluessel, self.text(jetzt))
-                await self.push(self.o["benachrichtigen"], "🍽️ Jetzt nichts mehr essen",
+                await self.push(self.o.get("benachrichtigen", ""), "🍽️ Jetzt nichts mehr essen",
                                 f"Um {self.uhr(geplant)} Uhr sind die Medikamente dran:\n"
                                 + "\n".join(self._medikamentliste(zeilen)),
                                 f"medi_vorab_{geplant}", zeitkritisch=False)
@@ -551,7 +657,7 @@ class Dienst:
         self.db.tagebuch_eintragen(self.text(jetzt), zustand, notiz)
         await self.ha.event_ausloesen("medikamente_tagebuch",
                                       {"zustand": zustand, "notiz": notiz, "quelle": quelle})
-        await self.push_loeschen(self.o["benachrichtigen"], "medi_tagebuch")
+        await self.push_loeschen(self.o.get("benachrichtigen", ""), "medi_tagebuch")
         await self.sensoren(jetzt, erzwingen=True)
 
     # --- Ereignisse aus HA ------------------------------------------------
@@ -614,7 +720,7 @@ class Dienst:
         zeilen = [f"{v['name']} {v['staerke']}".strip()
                   + f": noch {zahl(v['vorrat'])} {einheit_plural(v['einheit'], v['vorrat'])}"
                   f" (≈ {int(v['reichweite'])} Tage)" for v in knapp]
-        await self.push(self.o["benachrichtigen"], "📦 Medikamente nachbestellen",
+        await self.push(self.o.get("benachrichtigen", ""), "📦 Medikamente nachbestellen",
                         "\n".join(zeilen), "medi_vorrat", zeitkritisch=False)
         await self.ha.event_ausloesen("medikamente_vorrat_niedrig", {
             "medikamente": [{"name": v["name"], "vorrat": v["vorrat"],
@@ -635,7 +741,7 @@ class Dienst:
                 schluessel = f"tb_{self.text(zeit)}"
                 if not self.db.schon_gesendet(schluessel):
                     self.db.als_gesendet(schluessel, self.text(jetzt))
-                    await self.push(self.o["benachrichtigen"], "Wie geht es dir gerade?",
+                    await self.push(self.o.get("benachrichtigen", ""), "Wie geht es dir gerade?",
                                     "Beweglichkeit fürs Tagebuch eintragen",
                                     "medi_tagebuch",
                                     [("MEDI_TB_on", "🟢 ON – gut beweglich"),
@@ -736,6 +842,13 @@ class Dienst:
                 "friendly_name": "Beweglichkeit (Tagebuch)", "icon": "mdi:walk",
                 "bezeichnung": ZUSTAENDE.get(letzter["zustand"]),
                 "eingetragen": self.lokal(letzter["zeit"]).isoformat()})
+
+
+def _notify_name(dienst):
+    """mobile_app_peters_iphone_17 → „Peters Iphone 17 (Companion-App)“"""
+    if dienst.startswith("mobile_app_"):
+        return dienst[len("mobile_app_"):].replace("_", " ").title() + " (Companion-App)"
+    return dienst.replace("_", " ").title()
 
 
 def _plus_stunde(uhrzeit):

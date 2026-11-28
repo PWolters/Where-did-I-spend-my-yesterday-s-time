@@ -2,12 +2,6 @@ configuration:
   name:
     name: Name
     description: Used in announcements, calls and contact notifications.
-  benachrichtigen:
-    name: Notify service
-    description: e.g. notify.mobile_app_my_phone
-  person:
-    name: Person
-    description: Your person entity (for 'announce only when home').
   vorab_erinnerung:
     name: Pre-reminder
     description: '''Stop eating now'' when a medication needs a gap before intake.'
@@ -20,12 +14,8 @@ configuration:
   stufe_durchsage_minuten:
     name: Announcement after (min)
     description: 0 = never.
-  durchsage_lautsprecher:
-    name: Speakers
   durchsage_nur_zuhause:
     name: Announce only when home
-  tts_entity:
-    name: TTS entity
   tts_sprache:
     name: TTS language
   stufe_anruf_minuten:
@@ -43,9 +33,6 @@ configuration:
   stufe_kontakte_minuten:
     name: Contacts after (min)
     description: 0 = never.
-  kontakte:
-    name: Contacts
-    description: Notify services of people who can confirm for you.
   verpasst_nach_minuten:
     name: Missed after (min)
   schlummern_minuten:

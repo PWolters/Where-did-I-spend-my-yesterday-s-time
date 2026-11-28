@@ -2,12 +2,6 @@ configuration:
   name:
     name: Name
     description: Für Ansagen, Anrufe und Mitteilungen an Kontakte.
-  benachrichtigen:
-    name: Mitteilungen an
-    description: Dein Notify-Dienst, z. B. notify.mobile_app_peters_iphone_17.
-  person:
-    name: Person
-    description: Deine person-Entität (für „Durchsage nur zu Hause“).
   vorab_erinnerung:
     name: Hinweis vor der Einnahme
     description: „Jetzt nichts mehr essen“, wenn beim Medikament ein Abstand vorher eingetragen ist.
@@ -20,14 +14,8 @@ configuration:
   stufe_durchsage_minuten:
     name: Durchsage nach (Min.)
     description: 0 = nie.
-  durchsage_lautsprecher:
-    name: Lautsprecher
-    description: media_player-Entitäten für die Durchsage.
   durchsage_nur_zuhause:
     name: Durchsage nur zu Hause
-  tts_entity:
-    name: TTS-Dienst
-    description: z. B. tts.home_assistant_cloud
   tts_sprache:
     name: TTS-Sprache
     description: z. B. de-DE
@@ -49,9 +37,6 @@ configuration:
   stufe_kontakte_minuten:
     name: Kontakte nach (Min.)
     description: 0 = nie.
-  kontakte:
-    name: Kontakte
-    description: Notify-Dienste, die bei ausbleibender Bestätigung informiert werden und für dich bestätigen können.
   verpasst_nach_minuten:
     name: Verpasst nach (Min.)
     description: Danach gilt die Einnahme als verpasst.

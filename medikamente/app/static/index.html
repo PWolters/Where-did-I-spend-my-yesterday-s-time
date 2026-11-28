@@ -75,6 +75,13 @@
   nav button.aktiv { color: var(--akzent); font-weight: 600; }
   .tb-eintrag { display: flex; justify-content: space-between; gap: 8px; align-items: center;
                 border-top: 1px solid var(--linie); padding: 8px 0; }
+  .auswahl { border: 1px solid var(--linie); border-radius: 10px; padding: 4px 10px; margin-top: 4px; }
+  .auswahl label { display: flex; align-items: center; gap: 10px; padding: 8px 0; color: var(--text);
+                   font-size: 16px; border-top: 1px solid var(--linie); }
+  .auswahl label:first-child { border-top: none; }
+  .auswahl input { width: 22px; height: 22px; min-height: 0; flex: none; }
+  .auswahl .info { margin-left: auto; font-size: 12px; }
+  details summary { cursor: pointer; padding: 8px 0; color: var(--akzent); font-size: 15px; }
   .punkt { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 6px; }
 </style>
 </head>
@@ -190,6 +197,39 @@
     </div>
   </section>
 
+  <!-- ================= EINSTELLUNGEN ================= -->
+  <section data-seite="einstellungen" hidden>
+    <div class="karte">
+      <h2>Mitteilungen</h2>
+      <label class="feld">Erinnerungen an
+        <select id="eNotify"></select>
+      </label>
+      <label class="feld">Person (für „Durchsage nur zu Hause“)
+        <select id="ePerson"></select>
+      </label>
+    </div>
+    <div class="karte">
+      <h2>Durchsage</h2>
+      <label class="feld">Sprachausgabe
+        <select id="eTts"></select>
+      </label>
+      <div class="feld">Lautsprecher
+        <div class="auswahl" id="eSonos"></div>
+        <details id="eWeitereBox"><summary>Weitere Medienplayer</summary>
+          <div class="auswahl" id="eWeitere"></div>
+        </details>
+      </div>
+    </div>
+    <div class="karte">
+      <h2>Kontakte</h2>
+      <div class="info">Werden informiert, wenn eine Einnahme nicht bestätigt wird, und können für dich bestätigen.</div>
+      <div class="auswahl" id="eKontakte" style="margin-top:8px"></div>
+    </div>
+    <button class="primaer gross" id="eSpeichern">Speichern</button>
+    <div class="meldung" id="eMeldung"></div>
+    <div class="info" style="margin-top:14px">Zeiten der Eskalationsstufen, Anruf und Tagebuch-Abfrage stellst du in der Konfiguration des Add-ons ein.</div>
+  </section>
+
   <!-- ================= MEHR ================= -->
   <section data-seite="mehr" hidden>
     <div class="karte">
@@ -230,6 +270,7 @@
   <button data-tab="medikamente"><span>📦</span>Vorrat</button>
   <button data-tab="plan"><span>🕗</span>Plan</button>
   <button data-tab="mehr"><span>📄</span>Bericht</button>
+  <button data-tab="einstellungen"><span>⚙️</span>Einstellen</button>
 </nav>
 
 <script>
@@ -275,7 +316,7 @@ document.querySelectorAll("nav button").forEach(b => b.onclick = () => zeige(b.d
 function zeige(tab) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("aktiv", b.dataset.tab === tab));
   document.querySelectorAll("section[data-seite]").forEach(s => s.hidden = s.dataset.seite !== tab);
-  ({heute: ladeHeute, tagebuch: ladeTagebuch, medikamente: ladeMedikamente, plan: ladePlan, mehr: () => {}})[tab]();
+  ({heute: ladeHeute, tagebuch: ladeTagebuch, medikamente: ladeMedikamente, plan: ladePlan, mehr: () => {}, einstellungen: ladeEinstellungen})[tab]();
   window.scrollTo(0, 0);
 }
 
@@ -288,8 +329,11 @@ async function ladeHeute() {
 
   const faellig = daten.gruppen.filter(g => g.faellig);
   const fk = $("faelligKarte");
+  const einrichten = daten.eingerichtet ? "" : `<div class="karte faellig"><h2>Noch keine Mitteilungen</h2>
+    <div class="info">Wähle unter <b>Einstellungen</b>, an welches Handy die Erinnerungen gehen.</div>
+    <button class="primaer gross" onclick="zeige('einstellungen')">Zu den Einstellungen</button></div>`;
   if (faellig.length) {
-    fk.innerHTML = `<div class="karte faellig"><h2>Jetzt einnehmen</h2>` +
+    fk.innerHTML = einrichten + `<div class="karte faellig"><h2>Jetzt einnehmen</h2>` +
       faellig.map(g => `<div class="zeit">${uhr(g.geplant)} Uhr</div>
         <ul class="medliste">${g.einnahmen.map(e => `<li>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}</li>`).join("")}</ul>
         ${g.essen_nachher ? `<div class="hinweis">Danach ${g.essen_nachher} Min. nichts essen.</div>` : ""}
@@ -309,11 +353,11 @@ async function ladeHeute() {
   } else if (daten.naechste.geplant) {
     const heute = daten.naechste.geplant.slice(0, 10) === daten.jetzt.slice(0, 10);
     const d = new Date(daten.naechste.geplant);
-    fk.innerHTML = `<div class="karte"><h2>Nächste Einnahme</h2>
+    fk.innerHTML = einrichten + `<div class="karte"><h2>Nächste Einnahme</h2>
       <div class="zeit">${heute ? "" : WT[(d.getDay() + 6) % 7] + " "}${uhr(daten.naechste.geplant)} Uhr</div>
       <ul class="medliste">${daten.naechste.medikamente.map(m => `<li>${esc(m)}</li>`).join("")}</ul></div>`;
   } else {
-    fk.innerHTML = `<div class="karte"><h2>Noch kein Plan</h2>
+    fk.innerHTML = einrichten + `<div class="karte"><h2>Noch kein Plan</h2>
       <div class="info">Lege unter <b>Vorrat</b> deine Medikamente an und trage unter <b>Plan</b> die Einnahmezeiten ein.</div></div>`;
   }
 
@@ -501,6 +545,47 @@ $("pSpeichern").onclick = async () => {
     await api(id ? "PUT" : "POST", id ? `api/plan/${id}` : "api/plan", body);
     melden("pMeldung", "Gespeichert"); planBearbeiten(null); ladePlan();
   } catch (e) { melden("pMeldung", e.message, true); }
+};
+
+// ---------------- Einstellungen ----------------
+function optionen(sel, liste, wert, leer) {
+  const ids = liste.map(x => x.id);
+  if (wert && !ids.includes(wert)) liste = [{id: wert, name: wert + " (nicht gefunden)"}, ...liste];
+  sel.innerHTML = `<option value="">${leer}</option>` +
+    liste.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  sel.value = wert || "";
+}
+function haken(el, liste, gewaehlt, name) {
+  const ids = liste.map(x => x.id);
+  const fehlend = gewaehlt.filter(g => !ids.includes(g)).map(g => ({id: g, name: g + " (nicht gefunden)"}));
+  const alle = [...fehlend, ...liste];
+  el.innerHTML = alle.length ? alle.map(x => `<label><input type="checkbox" name="${name}" value="${esc(x.id)}"
+      ${gewaehlt.includes(x.id) ? "checked" : ""}> ${esc(x.name)}<span class="info">${esc(x.id)}</span></label>`).join("")
+    : `<div class="leer">Keine gefunden.</div>`;
+}
+async function ladeEinstellungen() {
+  const j = await api("GET", "api/einstellungen");
+  const w = j.werte, l = j.listen;
+  optionen($("eNotify"), l.notify, w.benachrichtigen, "– bitte wählen –");
+  optionen($("ePerson"), l.personen, w.person, "– keine –");
+  optionen($("eTts"), l.tts, w.tts_entity, "– keine Durchsage –");
+  const sonos = l.lautsprecher.filter(x => x.sonos), weitere = l.lautsprecher.filter(x => !x.sonos);
+  const lsIds = l.lautsprecher.map(x => x.id);
+  haken($("eSonos"), sonos, w.durchsage_lautsprecher.filter(x => !lsIds.includes(x) || sonos.some(s => s.id === x)), "ls");
+  haken($("eWeitere"), weitere, w.durchsage_lautsprecher.filter(x => weitere.some(s => s.id === x)), "ls");
+  if (!sonos.length) $("eWeitereBox").open = true;
+  if (weitere.some(x => w.durchsage_lautsprecher.includes(x.id))) $("eWeitereBox").open = true;
+  haken($("eKontakte"), l.notify, w.kontakte, "kontakt");
+  if (j.fehler) melden("eMeldung", "Listen nicht vollständig: " + j.fehler, true);
+}
+$("eSpeichern").onclick = async () => {
+  const werte = (name) => [...document.querySelectorAll(`input[name=${name}]:checked`)].map(c => c.value);
+  try {
+    await api("POST", "api/einstellungen", {
+      benachrichtigen: $("eNotify").value, person: $("ePerson").value, tts_entity: $("eTts").value,
+      durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt")});
+    melden("eMeldung", "Gespeichert");
+  } catch (e) { melden("eMeldung", e.message, true); }
 };
 
 // ---------------- Bericht & Test ----------------

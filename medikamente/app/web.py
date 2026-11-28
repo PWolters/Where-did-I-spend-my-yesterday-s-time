@@ -137,6 +137,7 @@ def app_erstellen(d):
                              "einheit": m["einheit"]} for m in d.db.medikamente(nur_aktive=True)],
             "schlummern": d.o.get("schlummern_minuten", 10),
             "name": d.o.get("name") or "",
+            "eingerichtet": bool(d.o.get("benachrichtigen")),
         })
 
     @routes.post("/api/genommen")
@@ -277,6 +278,24 @@ def app_erstellen(d):
             d.db.plan_loeschen(int(request.match_info["pid"]), d.text(d.jetzt()))
         await d.sensoren(erzwingen=True)
         return web.json_response({"ok": True})
+
+    # --- Einstellungen ----------------------------------------------------
+
+    @routes.get("/api/einstellungen")
+    async def einstellungen(request):
+        try:
+            listen = await d.auswahllisten()
+            fehler = None
+        except Exception as e:
+            _LOGGER.warning("Auswahllisten nicht ladbar: %s", e)
+            listen, fehler = {"notify": [], "lautsprecher": [], "personen": [], "tts": []}, str(e)
+        return web.json_response({"ok": True, "werte": d.einstellungen(), "listen": listen,
+                                  "fehler": fehler})
+
+    @routes.post("/api/einstellungen")
+    async def einstellungen_speichern(request):
+        werte = d.einstellungen_speichern(await request.json())
+        return web.json_response({"ok": True, "werte": werte})
 
     # --- Bericht ----------------------------------------------------------
 

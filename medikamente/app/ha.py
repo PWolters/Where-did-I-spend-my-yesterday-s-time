@@ -81,6 +81,25 @@ class HomeAssistant:
     async def zustaende(self):
         return await self._get("/states")
 
+    async def dienste(self):
+        return await self._get("/services")
+
+    async def ws_befehl(self, typ, **daten):
+        """Einzelner Websocket-Befehl (z. B. config/entity_registry/list)."""
+        async with self._session.ws_connect(WS_URL, timeout=aiohttp.ClientWSTimeout(ws_close=10)) as ws:
+            await ws.receive_json()
+            await ws.send_json({"type": "auth", "access_token": self._token})
+            antwort = await ws.receive_json()
+            if antwort.get("type") != "auth_ok":
+                raise RuntimeError(f"Websocket-Anmeldung fehlgeschlagen: {antwort}")
+            await ws.send_json({"id": 1, "type": typ, **daten})
+            while True:
+                antwort = await asyncio.wait_for(ws.receive_json(), 30)
+                if antwort.get("id") == 1 and antwort.get("type") == "result":
+                    if not antwort.get("success"):
+                        raise RuntimeError(f"{typ}: {antwort.get('error')}")
+                    return antwort.get("result")
+
     async def dienst(self, domain, service, daten):
         """Ruft einen HA-Dienst auf. Fehler werden geloggt und weitergereicht."""
         _LOGGER.debug("Dienst %s.%s %s", domain, service, json.dumps(daten, ensure_ascii=False))

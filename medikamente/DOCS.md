@@ -26,6 +26,10 @@ in der Companion-App auf dem iPhone erreichbar. Die Knöpfe sind bewusst groß.
 - **Plan** – Einnahmezeiten mit Menge (auch ½ oder ¼) und Wochentagen.
 - **Bericht** – PDF für einen Zeitraum, außerdem jede Erinnerungsstufe zum
   Testen.
+- **Einstellen** – aus Listen deines Home Assistant wählen: an welches Handy
+  die Erinnerungen gehen, deine Person, Sprachausgabe, Lautsprecher (Sonos
+  zuerst, erkannt an der Sonos-Integration oder am Label „SONOS“) und die
+  Kontakte. Gilt sofort, ohne Neustart.
 
 ## Erinnerung und Eskalation
 
@@ -62,18 +66,18 @@ lässt es sich prüfen.
 
 ## Konfiguration
 
+Mitteilungsziel, Person, Sprachausgabe, Lautsprecher und Kontakte werden im
+Reiter **Einstellen** der Weboberfläche gewählt. In der Add-on-Konfiguration
+stehen die Zeiten und der Anruf:
+
 | Option | Bedeutung |
 |---|---|
 | `name` | Dein Name für Ansagen, Anrufe und Kontakt-Mitteilungen |
-| `benachrichtigen` | Dein Notify-Dienst, z. B. `notify.mobile_app_peters_iphone_17` |
-| `person` | Deine `person`-Entität – für „Durchsage nur zu Hause“ |
 | `vorab_erinnerung` | Hinweis „jetzt nichts mehr essen“ vor der Einnahme |
 | `stufe_kritisch_minuten` | Ab wann der Push kritisch wird (0 = nie) |
 | `wiederholen_minuten` | Abstand der Wiederholungen (0 = nicht wiederholen) |
 | `stufe_durchsage_minuten` | Ab wann angesagt wird (0 = nie) |
-| `durchsage_lautsprecher` | `media_player`-Entitäten, z. B. deine Sonos |
-| `durchsage_nur_zuhause` | Ansage nur, wenn `person` zu Hause ist |
-| `tts_entity` | TTS-Dienst, z. B. `tts.home_assistant_cloud` |
+| `durchsage_nur_zuhause` | Ansage nur, wenn die gewählte Person zu Hause ist |
 | `tts_sprache` | z. B. `de-DE` |
 | `stufe_anruf_minuten` | Ab wann angerufen wird (0 = nie) |
 | `anruf_modus` | `aus`, `ha_sip` (direkt) oder `skript` (eigenes Skript) |
@@ -81,7 +85,6 @@ lässt es sich prüfen.
 | `anruf_nummer` | Zielnummer im ha-sip-Format, z. B. `sip:+49171…@dein-anbieter` |
 | `anruf_skript` | Bei `skript`: z. B. `script.anruf`. Erhält die Variablen `nachricht`, `prioritaet`, `geplant`, `medikamente` |
 | `stufe_kontakte_minuten` | Ab wann Kontakte informiert werden (0 = nie) |
-| `kontakte` | Notify-Dienste der Kontakte, z. B. `notify.mobile_app_barra_iphone_15` |
 | `verpasst_nach_minuten` | Danach gilt die Einnahme als verpasst |
 | `schlummern_minuten` | Dauer von „Später“ |
 | `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht |

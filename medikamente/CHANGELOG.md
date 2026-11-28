@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+- Neuer Reiter **Einstellen**: Benachrichtigungsdienst, Person, Sprachausgabe, Lautsprecher und Kontakte aus Listen wählen (Sonos zuerst)
+- Diese fünf Felder entfallen in der Add-on-Konfiguration; bereits eingetragene Werte werden übernommen
+- Hinweis auf der Startseite, solange kein Benachrichtigungsdienst gewählt ist
+
 ## 1.0.0
 - Erste Version: Medikamente mit Vorrat, Einnahmeplan mit Wochentagen und Teilmengen
 - Erinnerung mit Eskalation: Push → kritischer Push → Durchsage → Anruf (ha-sip oder Skript) → Kontakte
