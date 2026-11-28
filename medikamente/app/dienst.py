@@ -831,6 +831,47 @@ class Dienst:
         await self.push_loeschen(self.o.get("benachrichtigen", ""), "medi_tagebuch")
         await self.sensoren(jetzt, erzwingen=True)
 
+    # --- Zurücksetzen -----------------------------------------------------
+
+    async def zuruecksetzen(self, alles=False, vorrat_zurueck=True):
+        """Löscht Einnahmen, Tagebuch und Merker (z. B. nach Tests).
+        alles=True löscht zusätzlich Medikamente und Plan."""
+        async with self.sperre:
+            jetzt = self.jetzt()
+            offen = self.db.alle("SELECT * FROM einnahmen WHERE status = 'offen' "
+                                 "AND geplant <= ?", self.text(jetzt))
+            gruppen = {}
+            for z in offen:
+                gruppen.setdefault(z["geplant"], []).append(z)
+            for g, zeilen in gruppen.items():
+                await self._mitteilungen_loeschen(g, zeilen)
+
+            zurueck = 0
+            if vorrat_zurueck and not alles:
+                for z in self.db.alle("SELECT medikament_id, SUM(menge) AS summe FROM einnahmen "
+                                      "WHERE status = 'genommen' GROUP BY medikament_id"):
+                    self.db.vorrat_aendern(z["medikament_id"], float(z["summe"]))
+                    zurueck += 1
+
+            anzahl = {
+                "einnahmen": self.db.ausfuehren("DELETE FROM einnahmen"),
+                "tagebuch": self.db.ausfuehren("DELETE FROM tagebuch"),
+            }
+            self.db.ausfuehren("DELETE FROM termine")
+            self.db.ausfuehren("DELETE FROM gesendet")
+            if alles:
+                anzahl["plan"] = self.db.ausfuehren("DELETE FROM plan")
+                anzahl["medikamente"] = self.db.ausfuehren("DELETE FROM medikamente")
+            else:
+                # Sonst würden die heutigen, schon vergangenen Zeiten sofort neu erinnert
+                self.db.ausfuehren("UPDATE plan SET erstellt = ?", self.text(jetzt))
+            self._wa_wartet.clear()
+            self.ha._zustaende_cache.clear()
+            _LOGGER.warning("Daten zurückgesetzt (%s): %s, Vorrat zurückgebucht für %d Medikamente",
+                            "alles" if alles else "Verlauf", anzahl, zurueck)
+        await self.sensoren(erzwingen=True)
+        return anzahl
+
     # --- Ereignisse aus HA ------------------------------------------------
 
     async def ereignis(self, typ, daten):

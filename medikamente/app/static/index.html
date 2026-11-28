@@ -262,6 +262,18 @@
     <button class="primaer gross" id="eSpeichern">Speichern</button>
     <div class="meldung" id="eMeldung"></div>
     <div class="info" style="margin-top:14px">Zeiten der Eskalationsstufen, Anruf und Tagebuch-Abfrage stellst du in der Konfiguration des Add-ons ein.</div>
+
+    <div class="karte" style="margin-top:24px">
+      <h2>Daten zurücksetzen</h2>
+      <div class="info"><b>Verlauf löschen</b> entfernt alle Einnahmen, Tagebucheinträge und offenen Erinnerungen – z. B. nach dem Ausprobieren. Medikamente, Plan und Einstellungen bleiben. Heutige Zeiten, die schon vorbei sind, werden nicht nachträglich erinnert.</div>
+      <label class="feld" style="display:flex;gap:10px;align-items:center;color:var(--text);margin-top:10px">
+        <input type="checkbox" id="rVorrat" checked style="width:22px;height:22px;min-height:0;flex:none">
+        Vorrat um die gelöschten Einnahmen wieder auffüllen
+      </label>
+      <button class="gross gefahr" id="rVerlauf" style="font-size:17px">Verlauf löschen</button>
+      <button class="gross gefahr" id="rAlles" style="font-size:17px">Alles löschen (auch Medikamente &amp; Plan)</button>
+      <div class="meldung" id="rMeldung"></div>
+    </div>
   </section>
 
   <!-- ================= MEHR ================= -->
@@ -658,6 +670,20 @@ $("eSpeichern").onclick = async () => {
     melden("eMeldung", "Gespeichert");
   } catch (e) { melden("eMeldung", e.message, true); }
 };
+
+async function zuruecksetzen(alles) {
+  const was = alles ? "ALLE Daten (Einnahmen, Tagebuch, Medikamente und Plan)" : "den gesamten Verlauf (Einnahmen und Tagebuch)";
+  const eingabe = prompt(`Wirklich ${was} löschen? Das lässt sich nicht rückgängig machen.\n\nZur Bestätigung LÖSCHEN eingeben:`);
+  if (eingabe === null) return;
+  try {
+    const j = await api("POST", "api/zuruecksetzen", {alles, vorrat_zurueck: $("rVorrat").checked,
+                                                      bestaetigung: eingabe.trim().toUpperCase()});
+    melden("rMeldung", `Gelöscht: ${j.anzahl.einnahmen} Einnahmen, ${j.anzahl.tagebuch} Tagebucheinträge` +
+      (alles ? `, ${j.anzahl.medikamente} Medikamente, ${j.anzahl.plan} Planzeiten` : ""));
+  } catch (e) { melden("rMeldung", e.message, true); }
+}
+$("rVerlauf").onclick = () => zuruecksetzen(false);
+$("rAlles").onclick = () => zuruecksetzen(true);
 
 // ---------------- Bericht & Test ----------------
 function iso(d) { return d.toLocaleDateString("sv-SE"); }

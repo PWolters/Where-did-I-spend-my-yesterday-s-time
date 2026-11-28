@@ -110,7 +110,9 @@ class Datenbank:
     def ausfuehren(self, sql, *werte):
         with self._sperre:
             cur = self._con.execute(sql, werte)
-            return cur.lastrowid if cur.lastrowid else cur.rowcount
+            # INSERT → neue ID, sonst Anzahl betroffener Zeilen (lastrowid wäre
+            # bei UPDATE/DELETE die ID des letzten INSERT der Verbindung)
+            return cur.lastrowid if sql.lstrip().upper().startswith("INSERT") else cur.rowcount
 
     # --- Medikamente ------------------------------------------------------
 

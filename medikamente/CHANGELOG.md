@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.0
+- Neu unter **Einstellen → Daten zurücksetzen**: „Verlauf löschen“ (Einnahmen, Tagebuch, offene Erinnerungen; Vorrat wird auf Wunsch wieder aufgefüllt) und „Alles löschen“ (zusätzlich Medikamente und Plan). Bestätigung durch Eingabe von LÖSCHEN
+- Nach dem Zurücksetzen werden heutige, schon vergangene Zeiten nicht nachträglich erinnert
+
 ## 1.2.3
 - Behoben: Die Vorschau des Berichts war leer (ohne Text), weil im Container keine Schrift vorhanden war. Die Schrift (Liberation Sans) wird jetzt mitinstalliert und ins PDF eingebettet – das PDF zeigt den Text damit auf jedem Gerät und Drucker korrekt an
 

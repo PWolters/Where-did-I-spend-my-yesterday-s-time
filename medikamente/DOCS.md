@@ -173,5 +173,10 @@ input: {aktion: tagebuch, zustand: off, notiz: "Treppe schwer"}   # on | off | d
 
 ## Daten
 
+Unter **Einstellen → Daten zurücksetzen** lässt sich der Verlauf löschen
+(z. B. nach dem Ausprobieren) – Medikamente, Plan und Einstellungen bleiben,
+der Vorrat wird auf Wunsch um die gelöschten Einnahmen wieder aufgefüllt.
+„Alles löschen“ entfernt zusätzlich Medikamente und Plan.
+
 Alle Daten liegen lokal in `/data/medikamente.db` (SQLite) und sind in den
 Sicherungen des Add-ons enthalten. Nichts verlässt Home Assistant.

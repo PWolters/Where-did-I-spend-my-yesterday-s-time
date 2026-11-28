@@ -303,6 +303,15 @@ def app_erstellen(d):
         werte = d.einstellungen_speichern(await request.json())
         return web.json_response({"ok": True, "werte": werte})
 
+    @routes.post("/api/zuruecksetzen")
+    async def zuruecksetzen(request):
+        daten = await request.json()
+        if daten.get("bestaetigung") != "LÖSCHEN":
+            raise ValueError("Bitte zur Bestätigung LÖSCHEN eingeben")
+        anzahl = await d.zuruecksetzen(bool(daten.get("alles")),
+                                       bool(daten.get("vorrat_zurueck", True)))
+        return web.json_response({"ok": True, "anzahl": anzahl})
+
     # --- Bericht ----------------------------------------------------------
 
     @routes.get("/bericht.pdf")
