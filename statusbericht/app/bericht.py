@@ -8,6 +8,7 @@ Zeitabschnitte aus der History berechnen, Top-Orte ermitteln, PDF zeichnen.
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
+import schriften  # noqa: F401  – bettet die Schrift ein, vor allen reportlab-Ausgaben
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm

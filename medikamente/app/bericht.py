@@ -6,6 +6,7 @@ Beweglichkeit (On/Off-Tagebuch) und Einnahmezeiten, Einzelaufstellung.
 import io
 from datetime import date, datetime, timedelta
 
+import schriften  # noqa: F401  – bettet die Schrift ein, vor allen reportlab-Ausgaben
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet

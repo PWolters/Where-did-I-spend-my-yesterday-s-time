@@ -5,7 +5,7 @@ FROM ${BUILD_FROM}
 ENV S6_KEEP_ENV=1
 
 # CUPS-Client (lp) für den Druckmodus "cups", poppler-utils (pdftoppm) für die Vorschau
-RUN apk add --no-cache cups-client poppler-utils
+RUN apk add --no-cache cups-client poppler-utils font-liberation fontconfig
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt \

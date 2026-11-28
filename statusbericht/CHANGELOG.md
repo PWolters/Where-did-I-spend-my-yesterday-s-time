@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.2
+- Behoben: Die Vorschau des Berichts war leer (ohne Text), weil im Container keine Schrift vorhanden war. Die Schrift (Liberation Sans) wird jetzt mitinstalliert und ins PDF eingebettet – das PDF zeigt den Text damit auf jedem Gerät und Drucker korrekt an
+
 ## 1.4.1
 - Behoben: „Ansehen“ führte in der Companion-App bzw. im neuen Fenster zu „Not authorized“. Der Bericht wird jetzt in der Oberfläche angezeigt (Seitenbilder) – mit Teilen, Herunterladen und Schließen
 
