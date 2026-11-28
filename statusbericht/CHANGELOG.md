@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.4.1
+- Behoben: „Ansehen“ führte in der Companion-App bzw. im neuen Fenster zu „Not authorized“. Der Bericht wird jetzt in der Oberfläche angezeigt (Seitenbilder) – mit Teilen, Herunterladen und Schließen
+
 ## 1.4.0
 - Neu: „Automation erstellen“ in der Weboberfläche – legt eine HA-Automation an (täglich, wöchentlich oder monatlich, Uhrzeit, drucken/mailen)
 - Relative Zeiträume für Automationen: gestern, letzte 7 Tage, letzte 30 Tage, Vorwoche, Vormonat (`zeitraum` bei `hassio.addon_stdin`)

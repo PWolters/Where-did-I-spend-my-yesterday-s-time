@@ -4,8 +4,8 @@ FROM ${BUILD_FROM}
 # Umgebungsvariablen (u. a. SUPERVISOR_TOKEN) an das Programm weiterreichen
 ENV S6_KEEP_ENV=1
 
-# CUPS-Client (lp) für den Druckmodus "cups"
-RUN apk add --no-cache cups-client
+# CUPS-Client (lp) für den Druckmodus "cups", poppler-utils (pdftoppm) für die Vorschau
+RUN apk add --no-cache cups-client poppler-utils
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt \

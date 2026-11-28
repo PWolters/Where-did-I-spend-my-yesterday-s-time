@@ -2,9 +2,14 @@
 Weboberfläche (über HA-Ingress in der Seitenleiste).
 """
 
+import asyncio
+import glob
 import ipaddress
 import logging
 import os
+import re
+import shutil
+import tempfile
 import uuid
 from datetime import date
 
@@ -63,6 +68,41 @@ def app_erstellen(d):
             "mail": o.get("mail"),
             "empfaenger": o.get("mail_empfaenger") or [],
         })
+
+    # Seitenvorschau als Bilder: Ein neues Fenster hätte keine Ingress-Anmeldung
+    # („Not authorized“), und die Companion-App zeigt eingebettete PDFs oft unvollständig.
+    vorschau_ordner = os.path.join(tempfile.gettempdir(), "statusbericht_vorschau")
+
+    @routes.post("/api/vorschau")
+    async def vorschau(request):
+        datei = _datei_aus(await request.json())
+        quelle = os.path.join(dienst_modul.ORDNER, datei)
+        if not os.path.exists(quelle):
+            raise web.HTTPNotFound()
+        shutil.rmtree(vorschau_ordner, ignore_errors=True)
+        kennung = uuid.uuid4().hex[:12]
+        ordner = os.path.join(vorschau_ordner, kennung)
+        os.makedirs(ordner)
+        proc = await asyncio.create_subprocess_exec(
+            "pdftoppm", "-r", "130", "-png", quelle, os.path.join(ordner, "seite"),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, fehler = await proc.communicate()
+        if proc.returncode != 0:
+            return web.json_response({"ok": False, "meldung": "Vorschau fehlgeschlagen: "
+                                      + fehler.decode(errors="replace")[:200]})
+        seiten = sorted(glob.glob(os.path.join(ordner, "seite-*.png")))
+        return web.json_response({"ok": True, "id": kennung,
+                                  "seiten": [os.path.basename(s) for s in seiten]})
+
+    @routes.get("/vorschau/{kennung}/{datei}")
+    async def vorschau_bild(request):
+        kennung, datei = request.match_info["kennung"], request.match_info["datei"]
+        if not re.fullmatch(r"[0-9a-f]{12}", kennung) or not re.fullmatch(r"seite-\d+\.png", datei):
+            raise web.HTTPNotFound()
+        pfad = os.path.join(vorschau_ordner, kennung, datei)
+        if not os.path.exists(pfad):
+            raise web.HTTPNotFound()
+        return web.FileResponse(pfad)
 
     @routes.get("/pdf/{datei}")
     async def pdf(request):
