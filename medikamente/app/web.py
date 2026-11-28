@@ -459,7 +459,7 @@ def app_erstellen(d):
             von, bis = _tag(daten.get("von"), "Von"), _tag(daten.get("bis"), "Bis")
             bericht.zeitraum_pruefen(von, bis)
             pdf = bericht.erstellen(d.db, pers, von, bis, p["name"],
-                                    int(d.o.get("puenktlich_minuten") or 15), jetzt)
+                                    int(d.o.get("puenktlich_minuten") or 5), jetzt)
             zeitraum = f"{von.strftime('%d.%m.%Y')} – {bis.strftime('%d.%m.%Y')}"
             meta = {"dateiname": bericht.dateiname(von, bis),
                     "titel": f"Medikamentenbericht {p['name']}",

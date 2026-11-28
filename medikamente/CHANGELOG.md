@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.1
+- „Pünktlich“ im Bericht heißt jetzt standardmäßig höchstens 5 Minuten vor oder nach der geplanten Zeit (vorher 15)
+
 ## 1.5.0
 - Neu: **Medikationsplan** als PDF (Querformat, eine Spalte je Einnahmezeit, Hinweise, „bei Bedarf“) – unter **Bericht** und im Reiter **Plan** („Drucken / Senden“)
 - Bericht und Medikationsplan lassen sich in der App teilen, **drucken** (IPP oder CUPS) und **mailen** (SMTP)

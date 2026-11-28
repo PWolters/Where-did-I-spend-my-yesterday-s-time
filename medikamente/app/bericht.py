@@ -167,7 +167,7 @@ def _legende(breite):
         KLEIN)]
 
 
-def erstellen(db, pers, von, bis, name="", puenktlich_minuten=15, jetzt=None):
+def erstellen(db, pers, von, bis, name="", puenktlich_minuten=5, jetzt=None):
     """Erzeugt den Bericht einer Person für die Tage von..bis (date) als PDF-Bytes."""
     jetzt = jetzt or datetime.now()
     puffer = io.BytesIO()

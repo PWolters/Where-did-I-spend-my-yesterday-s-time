@@ -116,7 +116,7 @@ Add-on-Konfiguration stehen nur Werte, die für alle gelten:
 |---|---|
 | `ha_sip_addon` | Slug des ha-sip-Add-ons, meist `c7744bff_ha-sip` |
 | `tts_sprache` | Sprache der Ansagen und Anrufe, z. B. `de-DE` |
-| `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht |
+| `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht (Standard: 5 Minuten vor oder nach der geplanten Zeit) |
 | `druckmodus` | `aus`, `ipp` (direkt an den Drucker) oder `cups` |
 | `drucker_uri` | Bei `ipp`, z. B. `ipp://192.168.1.50/ipp/print` |
 | `cups_server`, `cups_drucker` | Bei `cups`: Host:Port und Name der Warteschlange |
