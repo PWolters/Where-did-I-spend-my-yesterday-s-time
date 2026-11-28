@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.2.2
+- Behoben: „PDF anzeigen“ führte zu „Not authorized“ (neues Fenster ohne Ingress-Anmeldung). Der Bericht wird jetzt in der App angezeigt – als Seitenbilder, damit er auch in der Companion-App vollständig lesbar ist – mit Teilen, Herunterladen und Schließen
+
 ## 1.2.1
 - WhatsApp: Auswahl des Kontos, wenn mehrere WhatsApp-Konten eingerichtet sind (Fehler „Multiple WhatsApp accounts found“)
 - Sonos-Erkennung bei großem Entitätsregister (Fehler „MESSAGE_TOO_BIG“) – nutzt jetzt die kompakte Liste

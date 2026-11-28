@@ -4,7 +4,8 @@ FROM ${BUILD_FROM}
 # Umgebungsvariablen (u. a. SUPERVISOR_TOKEN) an das Programm weiterreichen
 ENV S6_KEEP_ENV=1
 
-RUN apk add --no-cache tzdata
+# tzdata für Zeitzonen, poppler-utils (pdftoppm) für die Seitenvorschau des Berichts
+RUN apk add --no-cache tzdata poppler-utils
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt \

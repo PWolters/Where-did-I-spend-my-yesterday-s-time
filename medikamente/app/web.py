@@ -2,10 +2,15 @@
 Weboberfläche (über HA-Ingress in der Seitenleiste und in der Companion-App).
 """
 
+import asyncio
+import glob
 import ipaddress
 import logging
 import os
 import re
+import shutil
+import tempfile
+import uuid
 from datetime import date, timedelta
 
 from aiohttp import web
@@ -312,6 +317,46 @@ def app_erstellen(d):
             "Content-Type": "application/pdf",
             "Content-Disposition": f'inline; filename="{bericht.dateiname(von, bis)}"',
         })
+
+    # Seitenvorschau als Bilder: Ein eingebettetes PDF zeigt die Companion-App
+    # auf dem iPhone oft nur unvollständig an.
+    vorschau_ordner = os.path.join(tempfile.gettempdir(), "medikamente_vorschau")
+
+    @routes.post("/api/vorschau")
+    async def vorschau(request):
+        daten = await request.json()
+        von, bis = _tag(daten.get("von"), "Von"), _tag(daten.get("bis"), "Bis")
+        bericht.zeitraum_pruefen(von, bis)
+        pdf = bericht.erstellen(d.db, von, bis, d.o.get("name") or "",
+                                int(d.o.get("puenktlich_minuten") or 15),
+                                d.jetzt().replace(tzinfo=None))
+        shutil.rmtree(vorschau_ordner, ignore_errors=True)   # nur die letzte Vorschau behalten
+        kennung = uuid.uuid4().hex[:12]
+        ordner = os.path.join(vorschau_ordner, kennung)
+        os.makedirs(ordner)
+        with open(os.path.join(ordner, "bericht.pdf"), "wb") as f:
+            f.write(pdf)
+        proc = await asyncio.create_subprocess_exec(
+            "pdftoppm", "-r", "130", "-png", os.path.join(ordner, "bericht.pdf"),
+            os.path.join(ordner, "seite"),
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, fehler = await proc.communicate()
+        if proc.returncode != 0:
+            raise RuntimeError(f"Vorschau fehlgeschlagen: {fehler.decode(errors='replace')[:200]}")
+        seiten = sorted(glob.glob(os.path.join(ordner, "seite-*.png")))
+        return web.json_response({"ok": True, "id": kennung,
+                                  "seiten": [os.path.basename(s) for s in seiten]})
+
+    @routes.get("/vorschau/{kennung}/{datei}")
+    async def vorschau_bild(request):
+        kennung, datei = request.match_info["kennung"], request.match_info["datei"]
+        if not re.fullmatch(r"[0-9a-f]{12}", kennung) or \
+                not re.fullmatch(r"seite-\d+\.png|bericht\.pdf", datei):
+            raise web.HTTPNotFound()
+        pfad = os.path.join(vorschau_ordner, kennung, datei)
+        if not os.path.exists(pfad):
+            raise web.HTTPNotFound()
+        return web.FileResponse(pfad)
 
     # --- Test der Erinnerungsstufen ---------------------------------------
 

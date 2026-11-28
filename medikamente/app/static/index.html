@@ -82,6 +82,14 @@
   .auswahl input { width: 22px; height: 22px; min-height: 0; flex: none; }
   .auswahl .info { margin-left: auto; font-size: 12px; }
   details summary { cursor: pointer; padding: 8px 0; color: var(--akzent); font-size: 15px; }
+  #pdfAnsicht { position: fixed; inset: 0; z-index: 50; background: var(--bg);
+                display: flex; flex-direction: column; }
+  #pdfAnsicht .leiste { display: flex; gap: 8px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top));
+                        background: var(--karte); border-bottom: 1px solid var(--linie); }
+  #pdfAnsicht .leiste > * { flex: 1; }
+  #pdfSeiten { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px; }
+  #pdfSeiten img { display: block; width: 100%; max-width: 900px; margin: 0 auto 10px;
+                   background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
   .punkt { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 6px; }
 </style>
 </head>
@@ -260,7 +268,7 @@
   <section data-seite="mehr" hidden>
     <div class="karte">
       <h2>Bericht für den Arzt</h2>
-      <div class="info">Plan, Einnahmetreue, Tagesübersicht mit Beweglichkeit und alle Einnahmen als PDF.</div>
+      <div class="info">Plan, Einnahmetreue, Tagesübersicht mit Beweglichkeit und alle Einnahmen als PDF. In der Ansicht kannst du es über <b>Teilen</b> per Mail verschicken, in „Dateien“ sichern oder drucken.</div>
       <div class="reihe" style="margin-top:10px">
         <label class="feld">Von <input type="date" id="bVon"></label>
         <label class="feld">Bis <input type="date" id="bBis"></label>
@@ -271,7 +279,8 @@
         <button class="klein" data-tage="30">30 Tage</button>
         <button class="klein" data-tage="90">3 Monate</button>
       </div>
-      <button class="primaer gross" id="bOeffnen">PDF öffnen</button>
+      <button class="primaer gross" id="bOeffnen">PDF anzeigen</button>
+      <div class="meldung" id="bMeldung"></div>
     </div>
     <div class="karte">
       <h2>Erinnerungen testen</h2>
@@ -290,6 +299,15 @@
     </div>
   </section>
 </main>
+
+<div id="pdfAnsicht" hidden>
+  <div class="leiste">
+    <button id="pdfTeilen">Teilen</button>
+    <a id="pdfLaden" download><button style="width:100%">Herunterladen</button></a>
+    <button class="primaer" id="pdfZu">Schließen</button>
+  </div>
+  <div id="pdfSeiten"></div>
+</div>
 
 <nav>
   <button data-tab="heute" class="aktiv"><span>💊</span>Heute</button>
@@ -649,7 +667,46 @@ function zeitraum(tage) {
 }
 zeitraum(14);
 document.querySelectorAll("[data-tage]").forEach(b => b.onclick = () => zeitraum(Number(b.dataset.tage)));
-$("bOeffnen").onclick = () => window.open(`bericht.pdf?von=${$("bVon").value}&bis=${$("bBis").value}`, "_blank");
+// Das PDF wird mit der Ingress-Anmeldung dieser Seite geladen – ein neues
+// Fenster hätte sie nicht („Not authorized“).
+let pdfDatei = null, pdfUrl = null;
+async function pdfHolen() {
+  const von = $("bVon").value, bis = $("bBis").value;
+  const r = await fetch(`bericht.pdf?von=${von}&bis=${bis}`);
+  if (!r.ok) {
+    let t = `HTTP ${r.status}`;
+    try { t = (await r.json()).meldung || t; } catch (e) {}
+    throw new Error(t);
+  }
+  const blob = await r.blob();
+  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+  pdfDatei = new File([blob], `medikamente_${von}_bis_${bis}.pdf`, {type: "application/pdf"});
+  pdfUrl = URL.createObjectURL(pdfDatei);
+  return pdfDatei;
+}
+async function pdfTeilen() {
+  if (navigator.canShare && navigator.canShare({files: [pdfDatei]})) {
+    try { await navigator.share({files: [pdfDatei], title: "Medikamentenbericht"}); }
+    catch (e) { if (e.name !== "AbortError") throw e; }
+  } else {
+    const a = document.createElement("a"); a.href = pdfUrl; a.download = pdfDatei.name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+}
+$("bOeffnen").onclick = async () => {
+  try {
+    melden("bMeldung", "Bericht wird erstellt …");
+    const [, v] = await Promise.all([pdfHolen(),
+      api("POST", "api/vorschau", {von: $("bVon").value, bis: $("bBis").value})]);
+    $("pdfSeiten").innerHTML = v.seiten.map(s =>
+      `<img src="vorschau/${v.id}/${s}" alt="Seite">`).join("");
+    $("pdfLaden").href = pdfUrl; $("pdfLaden").download = pdfDatei.name;
+    $("pdfAnsicht").hidden = false;
+    $("bMeldung").textContent = "";
+  } catch (e) { melden("bMeldung", e.message, true); }
+};
+$("pdfTeilen").onclick = () => pdfTeilen().catch(e => alert(e.message));
+$("pdfZu").onclick = () => { $("pdfAnsicht").hidden = true; $("pdfSeiten").innerHTML = ""; };
 document.querySelectorAll("[data-stufe]").forEach(b => b.onclick = async () => {
   try { const j = await api("POST", "api/test", {stufe: b.dataset.stufe}); melden("testMeldung", j.meldung); }
   catch (e) { melden("testMeldung", e.message, true); }

@@ -130,6 +130,9 @@ mit Ø Verspätung, ausgelassen, verpasst, zusätzlich), die Anteile ON/OFF/
 Überbewegungen, eine Tagesübersicht (Beweglichkeit als farbiger Balken,
 Einnahmen als Marken), alle Einnahmen einzeln und die Notizen.
 
+**PDF anzeigen** zeigt den Bericht in der App. Über **Teilen** lässt er sich
+per Mail verschicken, in „Dateien“ sichern oder drucken.
+
 ## In Home Assistant
 
 ### Sensoren
