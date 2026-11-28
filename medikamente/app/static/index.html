@@ -86,7 +86,10 @@
                 display: flex; flex-direction: column; }
   #pdfAnsicht .leiste { display: flex; gap: 8px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top));
                         background: var(--karte); border-bottom: 1px solid var(--linie); }
-  #pdfAnsicht .leiste > * { flex: 1; }
+  #pdfAnsicht .leiste > * { flex: 1; padding-left: 6px; padding-right: 6px; }
+  #pdfMail { background: var(--karte); border-bottom: 1px solid var(--linie); padding: 10px 12px; }
+  #pdfMail label.e { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 16px; }
+  #pdfMail label.e input { width: 22px; height: 22px; min-height: 0; flex: none; }
   #pdfSeiten { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px; }
   #pdfSeiten img { display: block; width: 100%; max-width: 900px; margin: 0 auto 10px;
                    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
@@ -197,7 +200,9 @@
   <!-- ================= PLAN ================= -->
   <section data-seite="plan" hidden>
     <div class="karte">
-      <h2>Einnahmeplan</h2>
+      <div class="kopf"><h2 style="margin:0">Einnahmeplan</h2>
+        <button class="klein" data-plan-pdf="1">🖨 Drucken / Senden</button></div>
+      <div class="meldung" id="mpMeldung2"></div>
       <div id="planListe"></div>
     </div>
     <div class="karte">
@@ -281,6 +286,12 @@
       <div class="info">Bestätigen per Antwort <b>genommen</b> (oder <b>später</b>). Hinweis: Ist die Integration mit deinem eigenen WhatsApp-Konto verknüpft, klingeln Nachrichten an dich selbst nicht – dann lieber nur für Kontakte nutzen.</div>
     </div>
     <div class="karte">
+      <h2>E-Mail-Empfänger</h2>
+      <div class="info">Für Medikationsplan und Bericht, z. B. die Praxis oder du selbst. Der Versand läuft über den SMTP-Server aus der Add-on-Konfiguration.</div>
+      <div id="meListe"></div>
+      <button class="klein" id="mePlus" style="margin-top:6px">+ Empfänger</button>
+    </div>
+    <div class="karte">
       <h2>Eskalation</h2>
       <div class="info">Minuten ab der geplanten Zeit, bis die nächste Stufe greift. 0 = Stufe aus.</div>
       <div class="reihe" style="margin-top:8px">
@@ -355,8 +366,14 @@
   <!-- ================= MEHR ================= -->
   <section data-seite="mehr" hidden>
     <div class="karte">
+      <h2>Medikationsplan</h2>
+      <div class="info">Alle Medikamente mit Einnahmezeiten und Mengen auf einer Seite – zum Ausdrucken, Mitnehmen oder Verschicken.</div>
+      <button class="primaer gross" data-plan-pdf="1">Medikationsplan anzeigen</button>
+      <div class="meldung" id="mpMeldung"></div>
+    </div>
+    <div class="karte">
       <h2>Bericht für den Arzt</h2>
-      <div class="info">Plan, Einnahmetreue, Tagesübersicht mit Beweglichkeit und alle Einnahmen als PDF. In der Ansicht kannst du es über <b>Teilen</b> per Mail verschicken, in „Dateien“ sichern oder drucken.</div>
+      <div class="info">Plan, Einnahmetreue, Tagesübersicht mit Beweglichkeit und alle Einnahmen als PDF.</div>
       <div class="reihe" style="margin-top:10px">
         <label class="feld">Von <input type="date" id="bVon"></label>
         <label class="feld">Bis <input type="date" id="bBis"></label>
@@ -367,7 +384,7 @@
         <button class="klein" data-tage="30">30 Tage</button>
         <button class="klein" data-tage="90">3 Monate</button>
       </div>
-      <button class="primaer gross" id="bOeffnen">PDF anzeigen</button>
+      <button class="primaer gross" id="bOeffnen">Bericht anzeigen</button>
       <div class="meldung" id="bMeldung"></div>
     </div>
     <div class="karte">
@@ -391,9 +408,19 @@
 <div id="pdfAnsicht" hidden>
   <div class="leiste">
     <button id="pdfTeilen">Teilen</button>
-    <a id="pdfLaden" download><button style="width:100%">Herunterladen</button></a>
-    <button class="primaer" id="pdfZu">Schließen</button>
+    <button id="pdfDrucken" hidden>Drucken</button>
+    <button id="pdfMailen" hidden>Mailen</button>
+    <button class="primaer" id="pdfZu" style="flex:0 0 52px" aria-label="Schließen">✕</button>
   </div>
+  <div id="pdfMail" hidden>
+    <div id="pdfMailListe"></div>
+    <input type="email" id="pdfMailFrei" placeholder="weitere Adresse (optional)" style="margin-top:6px">
+    <div class="reihe" style="margin-top:8px">
+      <button class="primaer" id="pdfMailSenden">Senden</button>
+      <button id="pdfMailAbbrechen">Abbrechen</button>
+    </div>
+  </div>
+  <div class="meldung" id="pdfMeldung" style="padding:0 12px;margin:6px 0 0"></div>
   <div id="pdfSeiten"></div>
 </div>
 
@@ -731,6 +758,8 @@ async function ladeEinstellungen() {
   $("waIch").value = w.whatsapp_ich || "";
   $("waStufe").value = String(w.whatsapp_ich_stufe || 0);
   $("waKnoepfe").checked = !!w.whatsapp_knoepfe;
+  $("meListe").innerHTML = "";
+  (w.mail_empfaenger || []).forEach(m => meZeile(m.name, m.adresse));
   $("waKontakte").innerHTML = "";
   (w.whatsapp_kontakte || []).forEach(k => waZeile(k.name, k.nummer));
   if (j.fehler) melden("eMeldung", "Listen nicht vollständig: " + j.fehler, true);
@@ -745,6 +774,16 @@ function waZeile(name, nummer) {
   $("waKontakte").appendChild(z);
 }
 $("waPlus").onclick = () => waZeile("", "");
+function meZeile(name, adresse) {
+  const z = document.createElement("div");
+  z.className = "reihe me"; z.style.marginTop = "6px";
+  z.innerHTML = `<input type="text" placeholder="Name, z. B. Praxis" value="${esc(name || "")}" style="flex:1">
+    <input type="email" placeholder="adresse@…" value="${esc(adresse || "")}" style="flex:1.4">
+    <button class="klein gefahr" style="flex:none">✕</button>`;
+  z.querySelector("button").onclick = () => z.remove();
+  $("meListe").appendChild(z);
+}
+$("mePlus").onclick = () => meZeile("", "");
 function anrufFelder() {
   $("aNummerFeld").hidden = $("aModus").value !== "ha_sip";
   $("aSkriptFeld").hidden = $("aModus").value !== "skript";
@@ -765,6 +804,8 @@ $("eSpeichern").onclick = async () => {
       anruf_nummer: $("aNummer").value, anruf_skript: $("aSkript").value,
       vorrat_warnung_tage: $("vTage").value, vorrat_uhrzeit: $("vUhrzeit").value,
       tagebuch_abfrage_stunden: $("tStunden").value, tagebuch_von: $("tVon").value, tagebuch_bis: $("tBis").value,
+      mail_empfaenger: [...document.querySelectorAll("#meListe .me")].map(z => {
+        const i = z.querySelectorAll("input"); return {name: i[0].value, adresse: i[1].value}; }),
       whatsapp_ich: $("waIch").value, whatsapp_konto: $("waKonto").value, whatsapp_ich_stufe: Number($("waStufe").value),
       whatsapp_knoepfe: $("waKnoepfe").checked,
       whatsapp_kontakte: [...document.querySelectorAll("#waKontakte .wa")].map(z => {
@@ -796,46 +837,67 @@ function zeitraum(tage) {
 }
 zeitraum(14);
 document.querySelectorAll("[data-tage]").forEach(b => b.onclick = () => zeitraum(Number(b.dataset.tage)));
-// Das PDF wird mit der Ingress-Anmeldung dieser Seite geladen – ein neues
-// Fenster hätte sie nicht („Not authorized“).
-let pdfDatei = null, pdfUrl = null;
-async function pdfHolen() {
-  const von = $("bVon").value, bis = $("bBis").value;
-  const r = await fetch(`bericht.pdf?von=${von}&bis=${bis}`);
-  if (!r.ok) {
-    let t = `HTTP ${r.status}`;
-    try { t = (await r.json()).meldung || t; } catch (e) {}
-    throw new Error(t);
-  }
-  const blob = await r.blob();
-  if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-  pdfDatei = new File([blob], `medikamente_${von}_bis_${bis}.pdf`, {type: "application/pdf"});
-  pdfUrl = URL.createObjectURL(pdfDatei);
-  return pdfDatei;
+// Dokumente (Bericht, Medikationsplan) werden auf dem Server erzeugt und hier
+// als Seitenbilder angezeigt. Das PDF wird mit der Ingress-Anmeldung dieser
+// Seite geladen – ein neues Fenster hätte sie nicht („Not authorized“).
+let dok = null, pdfDatei = null, pdfUrl = null;
+async function dokumentOeffnen(art, meldungsfeld) {
+  try {
+    melden(meldungsfeld, art === "plan" ? "Medikationsplan wird erstellt …" : "Bericht wird erstellt …");
+    const body = art === "plan" ? {art} : {art, von: $("bVon").value, bis: $("bBis").value};
+    dok = await api("POST", "api/dokument", body);
+    const r = await fetch(`dokument/${dok.id}/dokument.pdf`);
+    if (!r.ok) throw new Error(`PDF: HTTP ${r.status}`);
+    if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+    pdfDatei = new File([await r.blob()], dok.dateiname, {type: "application/pdf"});
+    pdfUrl = URL.createObjectURL(pdfDatei);
+    $("pdfSeiten").innerHTML = dok.seiten.map(s => `<img src="dokument/${dok.id}/${s}" alt="Seite">`).join("");
+    $("pdfDrucken").hidden = !dok.drucken;
+    $("pdfMailen").hidden = !dok.mailen;
+    $("pdfMail").hidden = true; $("pdfMeldung").textContent = "";
+    $("pdfAnsicht").hidden = false;
+    $(meldungsfeld).textContent = "";
+  } catch (e) { melden(meldungsfeld, e.message, true); }
 }
 async function pdfTeilen() {
   if (navigator.canShare && navigator.canShare({files: [pdfDatei]})) {
-    try { await navigator.share({files: [pdfDatei], title: "Medikamentenbericht"}); }
+    try { await navigator.share({files: [pdfDatei], title: pdfDatei.name}); }
     catch (e) { if (e.name !== "AbortError") throw e; }
   } else {
     const a = document.createElement("a"); a.href = pdfUrl; a.download = pdfDatei.name;
     document.body.appendChild(a); a.click(); a.remove();
   }
 }
-$("bOeffnen").onclick = async () => {
-  try {
-    melden("bMeldung", "Bericht wird erstellt …");
-    const [, v] = await Promise.all([pdfHolen(),
-      api("POST", "api/vorschau", {von: $("bVon").value, bis: $("bBis").value})]);
-    $("pdfSeiten").innerHTML = v.seiten.map(s =>
-      `<img src="vorschau/${v.id}/${s}" alt="Seite">`).join("");
-    $("pdfLaden").href = pdfUrl; $("pdfLaden").download = pdfDatei.name;
-    $("pdfAnsicht").hidden = false;
-    $("bMeldung").textContent = "";
-  } catch (e) { melden("bMeldung", e.message, true); }
+$("bOeffnen").onclick = () => dokumentOeffnen("bericht", "bMeldung");
+document.querySelectorAll("[data-plan-pdf]").forEach(b => b.onclick = () =>
+  dokumentOeffnen("plan", b.closest("section").dataset.seite === "plan" ? "mpMeldung2" : "mpMeldung"));
+$("pdfTeilen").onclick = () => pdfTeilen().catch(e => melden("pdfMeldung", e.message, true));
+$("pdfDrucken").onclick = async () => {
+  if (!confirm("An den Drucker senden?")) return;
+  try { const j = await api("POST", `api/dokument/${dok.id}/drucken`, {}); melden("pdfMeldung", j.meldung); }
+  catch (e) { melden("pdfMeldung", e.message, true); }
 };
-$("pdfTeilen").onclick = () => pdfTeilen().catch(e => alert(e.message));
-$("pdfZu").onclick = () => { $("pdfAnsicht").hidden = true; $("pdfSeiten").innerHTML = ""; };
+$("pdfMailen").onclick = () => {
+  $("pdfMailListe").innerHTML = (dok.empfaenger || []).map((m, i) =>
+    `<label class="e"><input type="checkbox" value="${esc(m.adresse)}" ${i === 0 ? "checked" : ""}>
+       ${esc(m.name || m.adresse)} <span class="info">${m.name ? esc(m.adresse) : ""}</span></label>`).join("")
+    || `<div class="info">Noch keine Empfänger gespeichert (unter Einstellen) – Adresse unten eingeben.</div>`;
+  $("pdfMailFrei").value = "";
+  $("pdfMail").hidden = false;
+};
+$("pdfMailAbbrechen").onclick = () => { $("pdfMail").hidden = true; };
+$("pdfMailSenden").onclick = async () => {
+  const an = [...$("pdfMailListe").querySelectorAll("input:checked")].map(c => c.value);
+  if ($("pdfMailFrei").value.trim()) an.push($("pdfMailFrei").value.trim());
+  if (!an.length) { melden("pdfMeldung", "Bitte einen Empfänger wählen", true); return; }
+  $("pdfMailSenden").disabled = true;
+  try {
+    const j = await api("POST", `api/dokument/${dok.id}/mailen`, {an});
+    $("pdfMail").hidden = true; melden("pdfMeldung", j.meldung);
+  } catch (e) { melden("pdfMeldung", e.message, true); }
+  $("pdfMailSenden").disabled = false;
+};
+$("pdfZu").onclick = () => { $("pdfAnsicht").hidden = true; $("pdfSeiten").innerHTML = ""; $("pdfMail").hidden = true; };
 document.querySelectorAll("[data-stufe]").forEach(b => b.onclick = async () => {
   try { const j = await api("POST", "api/test", {stufe: b.dataset.stufe}); melden("testMeldung", j.meldung); }
   catch (e) { melden("testMeldung", e.message, true); }

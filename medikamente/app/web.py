@@ -9,6 +9,7 @@ die Daten seines eigenen Profils.
 import asyncio
 import glob
 import ipaddress
+import json
 import logging
 import os
 import re
@@ -19,7 +20,12 @@ from datetime import date, timedelta
 
 from aiohttp import web
 
+import aiohttp
+
 import bericht
+import drucken
+import mail
+import medikationsplan
 from db import ZUSTAENDE
 from dienst import PERSON_STANDARD
 
@@ -412,63 +418,127 @@ def app_erstellen(d):
                                        bool(daten.get("vorrat_zurueck", True)))
         return web.json_response({"ok": True, "anzahl": anzahl})
 
-    # --- Bericht ----------------------------------------------------------
+    # --- Dokumente: Bericht und Medikationsplan ----------------------------
+    #
+    # Ein Dokument wird einmal erzeugt und je Person in einem eigenen Ordner
+    # abgelegt: das PDF plus Seitenbilder für die Vorschau. Anzeigen, Teilen,
+    # Drucken und Mailen arbeiten dann mit derselben Datei. Ein eingebettetes
+    # PDF zeigt die Companion-App oft unvollständig an, ein neues Fenster
+    # hätte keine Ingress-Anmeldung – daher die Bilder.
+    dok_basis = os.path.join(tempfile.gettempdir(), "medikamente_dokumente")
+    KENNUNG = re.compile(r"[0-9a-f]{12}")
 
-    def _bericht(pers, von, bis):
-        bericht.zeitraum_pruefen(von, bis)
-        return bericht.erstellen(d.db, pers, von, bis, d.konfig(pers)["name"],
-                                 int(d.o.get("puenktlich_minuten") or 15),
-                                 d.jetzt().replace(tzinfo=None))
+    def dok_ordner(pers, kennung=None):
+        if kennung is not None and not KENNUNG.fullmatch(kennung):
+            raise web.HTTPNotFound()
+        basis = os.path.join(dok_basis, f"p{pers}")
+        return os.path.join(basis, kennung) if kennung else basis
 
-    @routes.get("/bericht.pdf")
-    async def bericht_pdf(request):
+    def dok_meta(pers, kennung):
+        pfad = os.path.join(dok_ordner(pers, kennung), "meta.json")
+        if not os.path.exists(pfad):
+            raise ValueError("Dokument nicht mehr vorhanden – bitte neu öffnen")
+        with open(pfad, encoding="utf-8") as f:
+            return json.load(f)
+
+    @routes.post("/api/dokument")
+    async def dokument(request):
         pers = person(request)
-        von = _tag(request.query.get("von"), "Von")
-        bis = _tag(request.query.get("bis"), "Bis")
-        return web.Response(body=_bericht(pers, von, bis), headers={
-            "Content-Type": "application/pdf",
-            "Content-Disposition": f'inline; filename="{bericht.dateiname(von, bis)}"',
-        })
-
-    # Seitenvorschau als Bilder: Ein eingebettetes PDF zeigt die Companion-App
-    # auf dem iPhone oft nur unvollständig an. Je Person ein eigener Ordner.
-    vorschau_ordner = os.path.join(tempfile.gettempdir(), "medikamente_vorschau")
-
-    @routes.post("/api/vorschau")
-    async def vorschau(request):
-        pers = person(request)
+        p = d.konfig(pers)
         daten = await request.json()
-        von, bis = _tag(daten.get("von"), "Von"), _tag(daten.get("bis"), "Bis")
-        pdf = _bericht(pers, von, bis)
-        basis = os.path.join(vorschau_ordner, f"p{pers}")
-        shutil.rmtree(basis, ignore_errors=True)   # nur die letzte Vorschau behalten
+        jetzt = d.jetzt().replace(tzinfo=None)
+        if daten.get("art") == "plan":
+            pdf = medikationsplan.erstellen(d.db, pers, p["name"], jetzt)
+            meta = {"dateiname": medikationsplan.dateiname(p["name"], jetzt),
+                    "titel": f"Medikationsplan {p['name']}",
+                    "betreff": f"Medikationsplan {p['name']} – Stand {jetzt.strftime('%d.%m.%Y')}",
+                    "text": f"Guten Tag,\n\nanbei der aktuelle Medikationsplan von {p['name']} "
+                            f"(Stand {jetzt.strftime('%d.%m.%Y')}).\n\nMit freundlichen Grüßen\n"
+                            f"{p['name']}"}
+        else:
+            von, bis = _tag(daten.get("von"), "Von"), _tag(daten.get("bis"), "Bis")
+            bericht.zeitraum_pruefen(von, bis)
+            pdf = bericht.erstellen(d.db, pers, von, bis, p["name"],
+                                    int(d.o.get("puenktlich_minuten") or 15), jetzt)
+            zeitraum = f"{von.strftime('%d.%m.%Y')} – {bis.strftime('%d.%m.%Y')}"
+            meta = {"dateiname": bericht.dateiname(von, bis),
+                    "titel": f"Medikamentenbericht {p['name']}",
+                    "betreff": f"Medikamenten- und Beweglichkeitsprotokoll {p['name']}, {zeitraum}",
+                    "text": f"Guten Tag,\n\nanbei das Medikamenten- und Beweglichkeitsprotokoll "
+                            f"von {p['name']} für den Zeitraum {zeitraum}.\n\nMit freundlichen "
+                            f"Grüßen\n{p['name']}"}
+        shutil.rmtree(dok_ordner(pers), ignore_errors=True)   # nur das letzte Dokument behalten
         kennung = uuid.uuid4().hex[:12]
-        ordner = os.path.join(basis, kennung)
+        ordner = dok_ordner(pers, kennung)
         os.makedirs(ordner)
-        with open(os.path.join(ordner, "bericht.pdf"), "wb") as f:
+        with open(os.path.join(ordner, "dokument.pdf"), "wb") as f:
             f.write(pdf)
+        with open(os.path.join(ordner, "meta.json"), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
         proc = await asyncio.create_subprocess_exec(
-            "pdftoppm", "-r", "130", "-png", os.path.join(ordner, "bericht.pdf"),
+            "pdftoppm", "-r", "130", "-png", os.path.join(ordner, "dokument.pdf"),
             os.path.join(ordner, "seite"),
             stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
         _, fehler = await proc.communicate()
         if proc.returncode != 0:
             raise RuntimeError(f"Vorschau fehlgeschlagen: {fehler.decode(errors='replace')[:200]}")
-        seiten = sorted(glob.glob(os.path.join(ordner, "seite-*.png")))
-        return web.json_response({"ok": True, "id": kennung,
-                                  "seiten": [os.path.basename(s) for s in seiten]})
+        seiten = sorted(glob.glob(os.path.join(ordner, "seite-*.png")),
+                        key=lambda x: int(re.search(r"(\d+)\.png$", x).group(1)))
+        return web.json_response({
+            "ok": True, "id": kennung, "seiten": [os.path.basename(s) for s in seiten],
+            "dateiname": meta["dateiname"],
+            "drucken": (d.o.get("druckmodus") or "aus") != "aus",
+            "mailen": mail.eingerichtet(d.o),
+            "empfaenger": p["mail_empfaenger"],
+        })
 
-    @routes.get("/vorschau/{kennung}/{datei}")
-    async def vorschau_bild(request):
+    @routes.get("/dokument/{kennung}/{datei}")
+    async def dokument_datei(request):
         pers = person(request)
-        kennung, datei = request.match_info["kennung"], request.match_info["datei"]
-        if not re.fullmatch(r"[0-9a-f]{12}", kennung) or \
-                not re.fullmatch(r"seite-\d+\.png", datei):
+        datei = request.match_info["datei"]
+        if not re.fullmatch(r"seite-\d+\.png|dokument\.pdf", datei):
             raise web.HTTPNotFound()
-        pfad = os.path.join(vorschau_ordner, f"p{pers}", kennung, datei)
+        pfad = os.path.join(dok_ordner(pers, request.match_info["kennung"]), datei)
         if not os.path.exists(pfad):
             raise web.HTTPNotFound()
         return web.FileResponse(pfad)
+
+    @routes.post("/api/dokument/{kennung}/drucken")
+    async def dokument_drucken(request):
+        pers = person(request)
+        kennung = request.match_info["kennung"]
+        meta = dok_meta(pers, kennung)
+        if (d.o.get("druckmodus") or "aus") == "aus":
+            raise ValueError("Drucken ist in der Add-on-Konfiguration ausgeschaltet")
+        try:
+            job = await drucken.drucken(request.app["session"], d.o,
+                                        os.path.join(dok_ordner(pers, kennung), "dokument.pdf"),
+                                        meta["titel"])
+        except Exception as e:
+            _LOGGER.error("Drucken fehlgeschlagen: %s", e)
+            raise ValueError(f"Drucken fehlgeschlagen: {e}")
+        return web.json_response({"ok": True, "meldung": f"An den Drucker gesendet ({job})"})
+
+    @routes.post("/api/dokument/{kennung}/mailen")
+    async def dokument_mailen(request):
+        pers = person(request)
+        kennung = request.match_info["kennung"]
+        meta = dok_meta(pers, kennung)
+        daten = await request.json()
+        an = daten.get("an") or []
+        if isinstance(an, str):
+            an = [an]
+        with open(os.path.join(dok_ordner(pers, kennung), "dokument.pdf"), "rb") as f:
+            pdf = f.read()
+        try:
+            an_text = await mail.senden(d.o, [str(x) for x in an], meta["betreff"], meta["text"],
+                                        pdf, meta["dateiname"])
+        except ValueError:
+            raise
+        except Exception as e:
+            _LOGGER.error("Mailversand fehlgeschlagen: %s", e)
+            raise ValueError(f"Mailversand fehlgeschlagen: {e}")
+        return web.json_response({"ok": True, "meldung": f"Verschickt an {an_text}"})
 
     # --- Test der Erinnerungsstufen ---------------------------------------
 
@@ -498,5 +568,12 @@ def app_erstellen(d):
 
     app = web.Application(middlewares=[nur_ingress, fehler_als_json])
     app.add_routes(routes)
+
+    async def sitzung(app_):
+        app_["session"] = aiohttp.ClientSession()
+        yield
+        await app_["session"].close()
+
+    app.cleanup_ctx.append(sitzung)
     app.router.add_static("/static", STATIC)
     return app

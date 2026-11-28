@@ -45,6 +45,7 @@ PERSON_STANDARD = {
     "whatsapp_ich_stufe": 0,       # 0 = aus, 1 = mit der Erinnerung, 2 = ab kritisch
     "whatsapp_kontakte": [],       # [{"name": "Barra", "nummer": "+49…"}]
     "whatsapp_knoepfe": False,     # Knöpfe statt Antwort-Text (nicht jede WhatsApp-Version)
+    "mail_empfaenger": [],         # [{"name": "Praxis Dr. X", "adresse": "praxis@…"}]
     # Eskalation
     "vorab_erinnerung": True,
     "stufe_kritisch_minuten": 10,
@@ -236,6 +237,19 @@ class Dienst:
                         raise ValueError(f"WhatsApp-Nummer bitte international, z. B. +49171…: {nummer}")
                     liste.append({"name": str(eintrag.get("name") or "").strip()[:40],
                                   "nummer": nummer})
+                neu[k] = liste
+            elif k == "mail_empfaenger":
+                if not isinstance(wert, list):
+                    raise ValueError("E-Mail-Empfänger müssen eine Liste sein")
+                liste = []
+                for eintrag in wert:
+                    adresse = str((eintrag or {}).get("adresse") or "").strip()
+                    if not adresse:
+                        continue
+                    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", adresse):
+                        raise ValueError(f"Ungültige E-Mail-Adresse: {adresse}")
+                    liste.append({"name": str(eintrag.get("name") or "").strip()[:60],
+                                  "adresse": adresse})
                 neu[k] = liste
             elif isinstance(standard, bool):
                 neu[k] = bool(wert)

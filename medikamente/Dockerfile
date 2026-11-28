@@ -5,7 +5,8 @@ FROM ${BUILD_FROM}
 ENV S6_KEEP_ENV=1
 
 # tzdata für Zeitzonen, poppler-utils (pdftoppm) für die Seitenvorschau des Berichts
-RUN apk add --no-cache tzdata poppler-utils font-liberation fontconfig
+# cups-client (lp) für den Druckmodus „cups“
+RUN apk add --no-cache tzdata poppler-utils font-liberation fontconfig cups-client
 
 COPY requirements.txt /tmp/requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/requirements.txt \

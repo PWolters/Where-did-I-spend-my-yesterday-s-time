@@ -8,5 +8,30 @@ configuration:
   puenktlich_minuten:
     name: Pünktlich ± (Min.)
     description: Toleranz im Bericht.
+  druckmodus:
+    name: Drucken
+    description: aus, ipp (direkt an den Drucker) oder cups (über einen CUPS-Server)
+  drucker_uri:
+    name: Drucker-URI (IPP)
+    description: z. B. ipp://192.168.1.50/ipp/print
+  cups_server:
+    name: CUPS-Server
+    description: Host:Port, z. B. 192.168.1.10:631
+  cups_drucker:
+    name: CUPS-Druckername
+  smtp_server:
+    name: SMTP-Server
+    description: Für den Versand von Bericht und Medikationsplan per E-Mail. Leer = kein Mailversand.
+  smtp_port:
+    name: SMTP-Port
+  smtp_verschluesselung:
+    name: Verschlüsselung
+  smtp_benutzer:
+    name: SMTP-Benutzer
+  smtp_passwort:
+    name: SMTP-Passwort
+  absender:
+    name: Absender
+    description: E-Mail-Adresse des Absenders. Leer = SMTP-Benutzer, falls dieser eine E-Mail-Adresse ist.
   log_level:
     name: Log-Level

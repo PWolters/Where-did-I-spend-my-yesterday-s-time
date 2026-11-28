@@ -5,5 +5,26 @@ configuration:
     name: TTS language
   puenktlich_minuten:
     name: On time ± (min)
+  druckmodus:
+    name: Printing
+    description: aus (off), ipp or cups
+  drucker_uri:
+    name: Printer URI (IPP)
+  cups_server:
+    name: CUPS server
+  cups_drucker:
+    name: CUPS printer
+  smtp_server:
+    name: SMTP server
+  smtp_port:
+    name: SMTP port
+  smtp_verschluesselung:
+    name: Encryption
+  smtp_benutzer:
+    name: SMTP user
+  smtp_passwort:
+    name: SMTP password
+  absender:
+    name: Sender
   log_level:
     name: Log level

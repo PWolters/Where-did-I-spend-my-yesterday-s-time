@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+- Neu: **Medikationsplan** als PDF (Querformat, eine Spalte je Einnahmezeit, Hinweise, „bei Bedarf“) – unter **Bericht** und im Reiter **Plan** („Drucken / Senden“)
+- Bericht und Medikationsplan lassen sich in der App teilen, **drucken** (IPP oder CUPS) und **mailen** (SMTP)
+- Neu unter **Einstellen**: gespeicherte E-Mail-Empfänger je Person (z. B. die Praxis)
+- Neue Add-on-Optionen für Drucker und Mailserver
+
 ## 1.4.0
 - **Mehrere Personen:** Jede Person hat ein eigenes Profil mit Medikamenten, Plan, Tagebuch, Bericht und Einstellungen. Ein Profil gehört zu einem Home-Assistant-Benutzer; jeder sieht nur sein eigenes
 - Eskalationsstufen, Anruf, Vorratswarnung und Tagebuch-Abfrage werden jetzt je Person unter **Einstellen** gepflegt; in der Add-on-Konfiguration bleiben nur `ha_sip_addon`, `tts_sprache`, `puenktlich_minuten` und `log_level`

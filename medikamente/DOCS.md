@@ -117,6 +117,12 @@ Add-on-Konfiguration stehen nur Werte, die für alle gelten:
 | `ha_sip_addon` | Slug des ha-sip-Add-ons, meist `c7744bff_ha-sip` |
 | `tts_sprache` | Sprache der Ansagen und Anrufe, z. B. `de-DE` |
 | `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht |
+| `druckmodus` | `aus`, `ipp` (direkt an den Drucker) oder `cups` |
+| `drucker_uri` | Bei `ipp`, z. B. `ipp://192.168.1.50/ipp/print` |
+| `cups_server`, `cups_drucker` | Bei `cups`: Host:Port und Name der Warteschlange |
+| `smtp_server`, `smtp_port`, `smtp_verschluesselung` | Mailserver für den Versand (leer = kein Mailversand) |
+| `smtp_benutzer`, `smtp_passwort` | Anmeldung am Mailserver |
+| `absender` | Absenderadresse; leer = SMTP-Benutzer, falls das eine Adresse ist |
 | `log_level` | Ausführlichkeit des Protokolls |
 
 ## On/Off-Tagebuch
@@ -133,8 +139,25 @@ mit Ø Verspätung, ausgelassen, verpasst, zusätzlich), die Anteile ON/OFF/
 Überbewegungen, eine Tagesübersicht (Beweglichkeit als farbiger Balken,
 Einnahmen als Marken), alle Einnahmen einzeln und die Notizen.
 
-**PDF anzeigen** zeigt den Bericht in der App. Über **Teilen** lässt er sich
-per Mail verschicken, in „Dateien“ sichern oder drucken.
+## Medikationsplan
+
+Unter **Bericht → Medikationsplan anzeigen** (oder im Reiter **Plan** über
+**Drucken / Senden**) entsteht ein Medikationsplan im Querformat: eine Zeile
+je Medikament, eine Spalte je Einnahmezeit, in den Zellen die Menge, dazu
+Hinweise (Abstand zum Essen, „nur Mo–Fr“ usw.) und Medikamente ohne feste
+Zeit unter „Bei Bedarf“.
+
+## Anzeigen, Teilen, Drucken, Mailen
+
+Bericht und Medikationsplan werden gleich behandelt: Sie erscheinen in der
+App und lassen sich von dort
+
+- **teilen** (iPhone-Teilen-Menü: Mail, Dateien, AirPrint …),
+- **drucken** – direkt per IPP oder über CUPS, wenn in der Add-on-Konfiguration
+  `druckmodus` gesetzt ist,
+- **mailen** – über den SMTP-Server aus der Add-on-Konfiguration an die unter
+  **Einstellen → E-Mail-Empfänger** gespeicherten Adressen (z. B. die Praxis)
+  oder eine weitere Adresse.
 
 ## In Home Assistant
 

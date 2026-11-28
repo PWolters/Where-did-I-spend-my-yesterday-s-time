@@ -1,5 +1,5 @@
 name: Medikamente
-version: "1.4.0"
+version: "1.5.0"
 slug: medikamente
 description: Medikamentenpläne für mehrere Personen mit Einnahme-Erinnerungen, Eskalation, Vorrat, On/Off-Tagebuch und Bericht für den Arzt
 url: https://github.com/PWolters/ha-addons/tree/main/medikamente
@@ -22,9 +22,29 @@ options:
   ha_sip_addon: c7744bff_ha-sip
   tts_sprache: de-DE
   puenktlich_minuten: 15
+  druckmodus: aus
+  drucker_uri: ""
+  cups_server: ""
+  cups_drucker: ""
+  smtp_server: ""
+  smtp_port: 587
+  smtp_verschluesselung: starttls
+  smtp_benutzer: ""
+  smtp_passwort: ""
+  absender: ""
   log_level: info
 schema:
   ha_sip_addon: str?
   tts_sprache: str?
   puenktlich_minuten: int(1,120)
+  druckmodus: list(aus|ipp|cups)
+  drucker_uri: str?
+  cups_server: str?
+  cups_drucker: str?
+  smtp_server: str?
+  smtp_port: port
+  smtp_verschluesselung: list(starttls|ssl|keine)
+  smtp_benutzer: str?
+  smtp_passwort: password?
+  absender: str?
   log_level: list(debug|info|warning|error)
