@@ -62,6 +62,7 @@ Eingestellt wird das im Reiter **Einstellen**:
 - **Kontakte per WhatsApp**: Name und Nummer; sie bekommen bei der Stufe
   „Kontakte“ eine Nachricht und später Bescheid, ob bestätigt oder verpasst.
 - Nummern international eingeben, z. B. `+49171…`.
+- Sind mehrere WhatsApp-Konten eingerichtet, wählst du aus, über welches gesendet wird.
 
 Bestätigt wird mit der Antwort **genommen** (auch „erledigt“), verschoben mit
 **später**. Ausgewertet werden nur kurze Antworten (bis drei Wörter) von

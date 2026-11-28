@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.1
+- WhatsApp: Auswahl des Kontos, wenn mehrere WhatsApp-Konten eingerichtet sind (Fehler „Multiple WhatsApp accounts found“)
+- Sonos-Erkennung bei großem Entitätsregister (Fehler „MESSAGE_TOO_BIG“) – nutzt jetzt die kompakte Liste
+- Behoben: Bereits bestätigte Einnahmen konnten weiter eskalieren, wenn sie in der Liste „Heute“ versehentlich wieder geöffnet wurden. Zurücksetzen jetzt nur noch mit Rückfrage und eigenem Symbol (↺); eine wieder geöffnete Einnahme beginnt bei Stufe 1
+
 ## 1.2.0
 - WhatsApp (Integration FaserF/ha-whatsapp): Erinnerung an die eigene Nummer (mit der ersten oder ab der kritischen Erinnerung) und an Kontakte bei der Stufe „Kontakte“
 - Bestätigen per WhatsApp-Antwort „genommen“ bzw. „später“ oder per Knopf; nur von Nummern, die gerade erinnert wurden

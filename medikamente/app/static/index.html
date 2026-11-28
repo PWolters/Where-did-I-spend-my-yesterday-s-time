@@ -228,6 +228,9 @@
     <div class="karte">
       <h2>WhatsApp</h2>
       <div class="info" id="waFehlt" hidden>Die WhatsApp-Integration (whatsapp.send_message) wurde in Home Assistant nicht gefunden.</div>
+      <label class="feld" id="waKontoFeld" hidden>Senden über WhatsApp-Konto
+        <select id="waKonto"></select>
+      </label>
       <label class="feld">Meine Nummer
         <input type="tel" id="waIch" placeholder="+49171…">
       </label>
@@ -399,10 +402,12 @@ async function ladeHeute() {
           ${e.geplant ? (e.status === "offen"
               ? `<button class="klein" data-id="${e.id}" data-status="genommen">✅</button>
                  <button class="klein" data-id="${e.id}" data-status="ausgelassen">Auslassen</button>`
-              : `<button class="klein" data-id="${e.id}" data-status="offen">Rückgängig</button>`) : ""}
+              : `<button class="klein" data-id="${e.id}" data-status="offen" data-frage="1"
+                   style="color:var(--leise);border-style:dashed">↺</button>`) : ""}
         </div>`).join("")}
       </div>`).join("");
     liste.querySelectorAll("button[data-id]").forEach(b => b.onclick = async () => {
+      if (b.dataset.frage && !confirm("Diese Einnahme wieder auf „offen“ setzen? Die Erinnerung startet dann neu.")) return;
       try { await api("POST", `api/einnahme/${b.dataset.id}`, {status: b.dataset.status}); await ladeHeute(); }
       catch (e) { alert(e.message); }
     });
@@ -601,6 +606,10 @@ async function ladeEinstellungen() {
   if (weitere.some(x => w.durchsage_lautsprecher.includes(x.id))) $("eWeitereBox").open = true;
   haken($("eKontakte"), l.notify, w.kontakte, "kontakt");
   $("waFehlt").hidden = l.whatsapp !== false || !!j.fehler;
+  const konten = l.whatsapp_konten || [];
+  $("waKontoFeld").hidden = konten.length < 2 && !w.whatsapp_konto;
+  optionen($("waKonto"), konten.map(k => ({id: k.id, name: k.name + (k.aktiv ? "" : " (nicht geladen)")})),
+           w.whatsapp_konto, konten.length > 1 ? "– bitte wählen –" : "Standard");
   $("waIch").value = w.whatsapp_ich || "";
   $("waStufe").value = String(w.whatsapp_ich_stufe || 0);
   $("waKnoepfe").checked = !!w.whatsapp_knoepfe;
@@ -624,7 +633,7 @@ $("eSpeichern").onclick = async () => {
     await api("POST", "api/einstellungen", {
       benachrichtigen: $("eNotify").value, person: $("ePerson").value, tts_entity: $("eTts").value,
       durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt"),
-      whatsapp_ich: $("waIch").value, whatsapp_ich_stufe: Number($("waStufe").value),
+      whatsapp_ich: $("waIch").value, whatsapp_konto: $("waKonto").value, whatsapp_ich_stufe: Number($("waStufe").value),
       whatsapp_knoepfe: $("waKnoepfe").checked,
       whatsapp_kontakte: [...document.querySelectorAll("#waKontakte .wa")].map(z => {
         const i = z.querySelectorAll("input"); return {name: i[0].value, nummer: i[1].value}; })});

@@ -86,7 +86,8 @@ class HomeAssistant:
 
     async def ws_befehl(self, typ, **daten):
         """Einzelner Websocket-Befehl (z. B. config/entity_registry/list)."""
-        async with self._session.ws_connect(WS_URL, timeout=aiohttp.ClientWSTimeout(ws_close=10)) as ws:
+        async with self._session.ws_connect(WS_URL, max_msg_size=0,
+                                            timeout=aiohttp.ClientWSTimeout(ws_close=10)) as ws:
             await ws.receive_json()
             await ws.send_json({"type": "auth", "access_token": self._token})
             antwort = await ws.receive_json()
@@ -156,7 +157,7 @@ class HomeAssistant:
         pause = 5
         while True:
             try:
-                async with self._session.ws_connect(WS_URL, heartbeat=30,
+                async with self._session.ws_connect(WS_URL, heartbeat=30, max_msg_size=0,
                                                     timeout=aiohttp.ClientWSTimeout(ws_close=10)) as ws:
                     erste = await ws.receive_json()
                     if erste.get("type") != "auth_required":

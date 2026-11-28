@@ -289,7 +289,7 @@ def app_erstellen(d):
         except Exception as e:
             _LOGGER.warning("Auswahllisten nicht ladbar: %s", e)
             listen, fehler = {"notify": [], "lautsprecher": [], "personen": [], "tts": [],
-                              "whatsapp": False}, str(e)
+                              "whatsapp": False, "whatsapp_konten": []}, str(e)
         return web.json_response({"ok": True, "werte": d.einstellungen(), "listen": listen,
                                   "fehler": fehler})
 

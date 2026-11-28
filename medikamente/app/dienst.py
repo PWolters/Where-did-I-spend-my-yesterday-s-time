@@ -42,6 +42,7 @@ AUSWAHL_FELDER = {
     "whatsapp_ich_stufe": 0,       # 0 = aus, 1 = mit der Erinnerung, 2 = ab kritisch
     "whatsapp_kontakte": [],       # [{"name": "Barra", "nummer": "+49…"}]
     "whatsapp_knoepfe": False,     # Knöpfe statt Antwort-Text (nicht jede WhatsApp-Version)
+    "whatsapp_konto": "",          # entry_id, falls mehrere WhatsApp-Konten eingerichtet sind
 }
 
 # Antworten per WhatsApp, die als Bestätigung bzw. „später“ gelten
@@ -205,10 +206,16 @@ class Dienst:
 
         sonos = set()
         try:
-            for e in await self.ha.ws_befehl("config/entity_registry/list"):
-                labels = [str(x).lower() for x in e.get("labels") or []]
-                if e.get("platform") == "sonos" or "sonos" in labels:
-                    sonos.add(e["entity_id"])
+            # Kompakte Liste (ei = entity_id, pl = platform, lb = labels) – das volle
+            # Register kann viele MB groß sein.
+            antwort = await self.ha.ws_befehl("config/entity_registry/list_for_display")
+            eintraege = antwort.get("entities", []) if isinstance(antwort, dict) else antwort or []
+            for e in eintraege:
+                eid = e.get("ei") or e.get("entity_id")
+                plattform = e.get("pl") or e.get("platform")
+                labels = [str(x).lower() for x in (e.get("lb") or e.get("labels") or [])]
+                if eid and (plattform == "sonos" or "sonos" in labels):
+                    sonos.add(eid)
         except Exception as e:
             _LOGGER.warning("Entitätsregister nicht lesbar (Sonos-Erkennung): %s", e)
 
@@ -231,8 +238,18 @@ class Dienst:
                                "app": dienst.startswith("mobile_app_")})
         notify.sort(key=lambda x: (not x["app"], x["name"].lower()))
 
+        konten = []
+        if whatsapp:
+            try:
+                for e in await self.ha.ws_befehl("config_entries/get", domain="whatsapp"):
+                    konten.append({"id": e.get("entry_id"), "name": e.get("title") or e.get("entry_id"),
+                                   "aktiv": e.get("state") == "loaded"})
+            except Exception as e:
+                _LOGGER.warning("WhatsApp-Konten nicht lesbar: %s", e)
+
         return {
             "notify": notify,
+            "whatsapp_konten": konten,
             "lautsprecher": lautsprecher,
             "personen": sorted(({"id": e, "name": n} for e, n in namen.items()
                                 if e.startswith("person.")), key=lambda x: x["name"].lower()),
@@ -489,16 +506,17 @@ class Dienst:
         nummer = str(nummer).strip()
         if "@g.us" not in nummer:
             nummer = "+" + wa_nummer(nummer)      # „+49 171 …“ → „+49171…“
+        konto = {"account": self.o["whatsapp_konto"]} if self.o.get("whatsapp_konto") else {}
         if knoepfe and self.o.get("whatsapp_knoepfe"):
             ok = await self.ha.dienst_sicher("whatsapp", "send_buttons", {
-                "target": nummer, "message": text, "footer": "Medikamente",
+                **konto, "target": nummer, "message": text, "footer": "Medikamente",
                 "buttons": [{"id": i, "displayText": t} for i, t in knoepfe]})
             if not ok:       # Knöpfe nicht unterstützt → normale Nachricht
                 ok = await self.ha.dienst_sicher("whatsapp", "send_message", {
-                    "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
+                    **konto, "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
         else:
             ok = await self.ha.dienst_sicher("whatsapp", "send_message", {
-                "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
+                **konto, "target": nummer, "message": text + (f"\n\n{hinweis}" if hinweis else "")})
         if ok and geplant and rolle:
             self._wa_wartet[wa_nummer(nummer)] = {"geplant": geplant, "rolle": rolle,
                                                   "ziel": nummer, "zeit": self.jetzt()}
@@ -605,11 +623,11 @@ class Dienst:
             await self._verpasst(geplant, zeilen)
             return
 
-        start = self.lokal(zeilen[0]["start"] or geplant)
+        start = self.lokal(max(z["start"] or geplant for z in zeilen))
         if jetzt < start:
             return                      # „Später“ läuft noch
         vergangen = (jetzt - start).total_seconds() / 60
-        stufe = max(z["stufe"] for z in zeilen)
+        stufe = min(z["stufe"] for z in zeilen)
         neu = [nr for nr, minuten in self._stufen() if nr > stufe and vergangen >= minuten]
         jetzt_t = self.text(jetzt)
         for nr in neu:
@@ -622,7 +640,7 @@ class Dienst:
 
         # Erinnerung wiederholen, solange nichts bestätigt ist
         wdh = int(o.get("wiederholen_minuten") or 0)
-        letzte = zeilen[0]["letzte_meldung"]
+        letzte = max((z["letzte_meldung"] for z in zeilen if z["letzte_meldung"]), default=None)
         if wdh and letzte and jetzt - self.lokal(letzte) >= timedelta(minutes=wdh):
             kritisch = stufe >= 2
             text = self._erinnerungstext(zeilen)
@@ -740,9 +758,17 @@ class Dienst:
                 self.db.vorrat_aendern(z["medikament_id"], float(z["menge"]))
             if status == "genommen":
                 self.db.vorrat_aendern(z["medikament_id"], -float(z["menge"]))
-            zeitpunkt = None if status == "offen" else self.text(jetzt)
-            self.db.ausfuehren("UPDATE einnahmen SET status = ?, zeitpunkt = ?, quelle = ? "
-                               "WHERE id = ?", status, zeitpunkt, quelle, einnahme_id)
+            if status == "offen":
+                # Wieder offen: Erinnerung beginnt neu bei Stufe 1 statt sofort
+                # mit der nächsten Eskalationsstufe weiterzumachen.
+                self.db.ausfuehren("UPDATE einnahmen SET status = 'offen', zeitpunkt = NULL, "
+                                   "quelle = ?, stufe = 0, letzte_meldung = NULL, start = ? "
+                                   "WHERE id = ?", quelle, self.text(jetzt), einnahme_id)
+                _LOGGER.info("Einnahme %s (%s) wieder offen (%s)", z["geplant"], z["name"], quelle)
+            else:
+                self.db.ausfuehren("UPDATE einnahmen SET status = ?, zeitpunkt = ?, quelle = ? "
+                                   "WHERE id = ?", status, self.text(jetzt), quelle, einnahme_id)
+                _LOGGER.info("Einnahme %s (%s): %s (%s)", z["geplant"], z["name"], status, quelle)
             if z["geplant"] and not self.db.termin_offen(z["geplant"]):
                 await self._mitteilungen_loeschen(z["geplant"], [z])
             await self.sensoren(jetzt, erzwingen=True)
