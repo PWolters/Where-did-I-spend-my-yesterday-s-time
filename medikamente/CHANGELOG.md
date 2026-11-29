@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.1
+- Liste „Heute“: Knöpfe ✅ und „Auslassen“ stehen jetzt bündig untereinander
+
 ## 1.8.0
 - Medikationsplan: neue Zeitachse „Wann darf gegessen werden?“ – grün = Essen möglich, rot = Abstand zu einer Einnahme, darunter die Essenszeiten als Uhrzeiten; unterschiedliche Wochentage in eigenen Zeilen
 

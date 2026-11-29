@@ -57,6 +57,10 @@
   .einnahme { display: flex; justify-content: space-between; align-items: center; gap: 8px;
               padding: 4px 0; }
   .einnahme .klein { flex: none; }
+  .einnahme > span:first-child { flex: 1; }
+  .einnahme .aktionen { display: flex; gap: 8px; flex: none; justify-content: flex-end; }
+  .einnahme .aktionen .ok-knopf { width: 56px; }
+  .einnahme .aktionen .aus-knopf { width: 112px; }
   label.feld { display: block; font-size: 14px; color: var(--leise); margin-bottom: 10px; }
   label.feld > input, label.feld > select, label.feld > textarea { margin-top: 4px; color: var(--text); }
   .tage { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
@@ -570,11 +574,11 @@ async function ladeHeute() {
         ${g.einnahmen.map(e => `<div class="einnahme">
           <span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}
             ${e.status === "genommen" && e.zeitpunkt && e.geplant ? `<span class="info"> · ${uhr(e.zeitpunkt)}</span>` : ""}</span>
-          ${e.geplant ? (e.status === "offen"
-              ? `<button class="klein" data-id="${e.id}" data-status="genommen">✅</button>
-                 <button class="klein" data-id="${e.id}" data-status="ausgelassen">Auslassen</button>`
-              : `<button class="klein" data-id="${e.id}" data-status="offen" data-frage="1"
-                   style="color:var(--leise);border-style:dashed">↺</button>`) : ""}
+          ${e.geplant ? `<span class="aktionen">${e.status === "offen"
+              ? `<button class="klein ok-knopf" data-id="${e.id}" data-status="genommen">✅</button>
+                 <button class="klein aus-knopf" data-id="${e.id}" data-status="ausgelassen">Auslassen</button>`
+              : `<button class="klein ok-knopf" data-id="${e.id}" data-status="offen" data-frage="1"
+                   style="color:var(--leise);border-style:dashed">↺</button>`}</span>` : ""}
         </div>`).join("")}
       </div>`).join("");
     liste.querySelectorAll("button[data-id]").forEach(b => b.onclick = async () => {
