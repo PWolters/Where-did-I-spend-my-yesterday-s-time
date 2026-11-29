@@ -83,7 +83,8 @@ ausgelassen ist. Die Minuten zählen ab der geplanten Zeit:
 | 4 Anruf | 30 Min. | Anruf über ha-sip: „1“ = genommen, „2“ = später |
 | 5 Kontakte | 45 Min. | Kritischer Push an die Kontakte, die **für dich bestätigen** können |
 
-Die Minuten stellt jede Person unter **Einstellen → Eskalation** selbst ein.
+Die Minuten stellt jede Person unter **Einstellen → Eskalation** selbst ein. Der Zeitstrahl
+**„So läuft eine Erinnerung ab“** zeigt dabei sofort, wann was passiert.
 Zwischen den Stufen wird der Push wiederholt („Wiederholen alle“). Nach
 „Verpasst nach“ wird die Einnahme als **verpasst** eingetragen. **Später**
 verschiebt die ganze Kette.

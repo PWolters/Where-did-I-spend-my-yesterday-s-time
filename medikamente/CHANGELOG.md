@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.11.0
+- Einstellungen: neuer Zeitstrahl „So läuft eine Erinnerung ab“ – zeigt Push, kritischen Push, WhatsApp, Durchsage, Anruf, Kontakte, Wiederholungen und „verpasst“ mit Minuten; ändert sich direkt mit den Eingaben und nennt Stufen, die mangels Einstellung nicht greifen
+
 ## 1.10.0
 - **Schlaf als Zeitraum:** Der Knopf heißt je nach Zustand „😴 Eingeschlafen“ oder „☀️ Aufgewacht“ (mit „schläft seit …“). Die Uhrzeit lässt sich beim Eintragen ändern – praktisch, wenn man es erst später einträgt
 - Schlafphasen im Tagebuch bearbeiten (Einschlaf- und Aufwachzeit) oder löschen; Überschneidungen werden verhindert

@@ -366,6 +366,12 @@
       <div class="info">Beim Anruf: Taste 1 = genommen, Taste 2 = später.</div>
     </div>
     <div class="karte">
+      <h2>So läuft eine Erinnerung ab</h2>
+      <div class="info">Wenn eine Einnahme nicht bestätigt wird – Minuten ab der geplanten Zeit. Ändert sich mit deinen Eingaben.</div>
+      <div id="eskZeitstrahl" style="margin-top:8px"></div>
+      <div id="eskListe" class="info" style="line-height:1.7"></div>
+    </div>
+    <div class="karte">
       <h2>Vorrat &amp; Tagebuch</h2>
       <div class="reihe">
         <label class="feld">Nachbestellen ab (Tage) <input type="number" min="0" max="60" id="vTage"></label>
@@ -1098,6 +1104,7 @@ async function ladeEinstellungen() {
   if (!sonos.length) $("eWeitereBox").open = true;
   if (weitere.some(x => w.durchsage_lautsprecher.includes(x.id))) $("eWeitereBox").open = true;
   haken($("eKontakte"), l.notify, w.kontakte, "kontakt");
+  setTimeout(eskalationZeichnen, 0);
   $("waFehlt").hidden = l.whatsapp !== false || !!j.fehler;
   const konten = l.whatsapp_konten || [];
   $("waKontoFeld").hidden = konten.length < 2 && !w.whatsapp_konto;
@@ -1132,11 +1139,93 @@ function meZeile(name, adresse) {
   $("meListe").appendChild(z);
 }
 $("mePlus").onclick = () => meZeile("", "");
+// --- Zeitstrahl der Eskalation (wie dienst.py: Stufen zur Minute, dazwischen Wiederholungen)
+function eskalationZeichnen() {
+  const z = (id) => Math.max(0, parseInt($(id).value, 10) || 0);
+  const verpasst = Math.max(15, z("sVerpasst")), wdh = z("sWiederholen");
+  const lautsprecher = document.querySelectorAll("input[name=ls]:checked").length > 0 && $("eTts").value;
+  const kontakte = document.querySelectorAll("input[name=kontakt]:checked").length > 0 ||
+    [...document.querySelectorAll("#waKontakte .wa")].some(r => r.querySelectorAll("input")[1].value.trim());
+  const waStufe = Number($("waStufe").value), waIch = $("waIch").value.trim();
+  const stufen = [{nr: 1, min: 0, name: "Push", farbe: "#03a9f4"}];
+  const hinweise = [];
+  if (z("sKritisch")) stufen.push({nr: 2, min: z("sKritisch"), name: "Kritisch", farbe: "#ef6c00"});
+  if (z("sDurchsage")) {
+    if (lautsprecher) stufen.push({nr: 3, min: z("sDurchsage"), name: "Durchsage", farbe: "#8e24aa"});
+    else hinweise.push("Durchsage: keine Lautsprecher bzw. Sprachausgabe gewählt");
+  }
+  if (z("sAnruf") && $("aModus").value !== "aus") stufen.push({nr: 4, min: z("sAnruf"), name: "Anruf", farbe: "#c62828"});
+  else if ($("aModus").value === "aus") hinweise.push("Anruf: ausgeschaltet");
+  if (z("sKontakte")) {
+    if (kontakte) stufen.push({nr: 5, min: z("sKontakte"), name: "Kontakte", farbe: "#2e7d32"});
+    else hinweise.push("Kontakte: niemand ausgewählt");
+  }
+  // Ablauf Minute für Minute nachspielen
+  const ereignisse = [];
+  let stufe = 0, letzte = null;
+  for (let t = 0; t < verpasst; t++) {
+    const neu = stufen.filter(s => s.nr > stufe && t >= s.min);
+    if (neu.length) {
+      neu.forEach(s => ereignisse.push({...s, t}));
+      if (waIch && waStufe && neu.some(s => s.nr === waStufe))
+        ereignisse.push({name: "WhatsApp", farbe: "#25d366", t, klein: true});
+      stufe = Math.max(...neu.map(s => s.nr)); letzte = t;
+    } else if (wdh && letzte !== null && t - letzte >= wdh) {
+      ereignisse.push({name: "Wdh.", t, wdh: true, farbe: stufe >= 2 ? "#ef6c00" : "#03a9f4"}); letzte = t;
+    }
+  }
+  ereignisse.push({name: "verpasst", t: verpasst, farbe: "#757575"});
+
+  // Beschriftungen bei Enge auf mehrere Ebenen verteilen
+  const B = 360, L = 12, R = 12, x = (t) => L + t / verpasst * (B - L - R);
+  const sichtbar = ereignisse.filter(e => !e.wdh);
+  const ebene = [];
+  sichtbar.forEach(e => {
+    let lane = 0;
+    while (ebene[lane] !== undefined && x(e.t) - ebene[lane] < 62) lane++;
+    ebene[lane] = x(e.t); e.lane = lane;
+  });
+  const Y = 34 + ebene.length * 17, H = Y + 40;
+  let svg = `<svg viewBox="0 0 ${B} ${H}" width="100%" style="font-family:inherit;max-width:640px">
+    <line x1="${L}" y1="${Y}" x2="${B - R}" y2="${Y}" stroke="var(--linie)" stroke-width="6" stroke-linecap="round"/>`;
+  const schritt = verpasst > 180 ? 60 : verpasst > 90 ? 30 : verpasst > 40 ? 15 : 5;
+  for (let t = 0; t <= verpasst; t += schritt)
+    svg += `<text x="${x(t)}" y="${Y + 22}" font-size="11" text-anchor="middle" fill="var(--leise)">${t}</text>`;
+  svg += `<text x="${B - R}" y="${Y + 36}" font-size="10" text-anchor="end" fill="var(--leise)">Minuten</text>`;
+  ereignisse.filter(e => e.wdh).forEach(e =>
+    svg += `<line x1="${x(e.t)}" y1="${Y - 6}" x2="${x(e.t)}" y2="${Y + 6}" stroke="${e.farbe}" stroke-width="2" opacity=".55"/>`);
+  // erst Linien und Punkte, dann die Beschriftungen (mit Hintergrund-Rand) darüber
+  sichtbar.forEach(e => {
+    const xe = x(e.t), yt = Y - 16 - e.lane * 17;
+    svg += `<line x1="${xe}" y1="${yt + 3}" x2="${xe}" y2="${Y}" stroke="${e.farbe}" stroke-width="1.2"/>
+      <circle cx="${xe}" cy="${Y}" r="${e.klein ? 4 : 6}" fill="${e.farbe}"/>`;
+  });
+  sichtbar.forEach(e => {
+    const xe = x(e.t), yt = Y - 16 - e.lane * 17;
+    svg += `<text x="${xe}" y="${yt}" font-size="12.5" font-weight="600" stroke="var(--karte)" stroke-width="4"
+      paint-order="stroke" text-anchor="${xe < 30 ? "start" : xe > B - 40 ? "end" : "middle"}" fill="${e.farbe}">${e.name}</text>`;
+  });
+  svg += "</svg>";
+  $("eskZeitstrahl").innerHTML = svg;
+  const n = ereignisse.filter(e => e.wdh).length;
+  const text = {Push: "Erinnerung per Push", Kritisch: "kritischer Push – klingelt auch im Stumm-Modus",
+                Durchsage: "Durchsage über die Lautsprecher", Anruf: "Anruf", Kontakte: "Kontakte werden benachrichtigt",
+                WhatsApp: "WhatsApp an mich", verpasst: "als verpasst eingetragen"};
+  $("eskListe").innerHTML = sichtbar.map(e =>
+      `<div><b style="color:${e.farbe};display:inline-block;min-width:64px">${e.t} Min.</b> ${text[e.name] || e.name}</div>`).join("")
+    + (n ? `<div>dazwischen ${n}× Push-Wiederholung (alle ${wdh} Min.) – kleine Striche</div>` : "")
+    + (hinweise.length ? `<div style="color:var(--leise)">${hinweise.join(" · ")}</div>` : "");
+}
 function anrufFelder() {
   $("aNummerFeld").hidden = $("aModus").value !== "ha_sip";
   $("aSkriptFeld").hidden = $("aModus").value !== "skript";
 }
-$("aModus").onchange = anrufFelder;
+$("aModus").onchange = () => { anrufFelder(); eskalationZeichnen(); };
+document.querySelector('section[data-seite="einstellungen"]').addEventListener("input", eskalationZeichnen);
+document.querySelector('section[data-seite="einstellungen"]').addEventListener("change", eskalationZeichnen);
+document.querySelector('section[data-seite="einstellungen"]').addEventListener("click", (e) => {
+  if (e.target.closest("button.gefahr, #waPlus")) setTimeout(eskalationZeichnen, 0);
+});
 $("eSpeichern").onclick = async () => {
   const werte = (name) => [...document.querySelectorAll(`input[name=${name}]:checked`)].map(c => c.value);
   try {
