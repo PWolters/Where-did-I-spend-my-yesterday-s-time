@@ -96,9 +96,15 @@ nutzen oder der Integration eine eigene Nummer geben.
 
 ### Abstand zum Essen
 
-Steht beim Medikament „vorher nichts essen“, kommt vorher ein Hinweis
-(„Jetzt nichts mehr essen“). Bei „danach nichts essen“ steht der Hinweis in
-der Erinnerung, und nach Ablauf der Zeit kommt **Essen wieder möglich**.
+Beim Medikament wird wie im Beipackzettel eingetragen, wann es im Bezug zur
+Mahlzeit genommen wird – z. B. „30 Minuten **vor** oder 1 Stunde **nach** der
+Mahlzeit“ (30 und 60). So steht es dann auch im Medikationsplan, im Bericht
+und in der Erinnerung.
+
+Daraus ergibt sich, wann nicht gegessen werden soll: Bei „nach der Mahlzeit“
+kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzeit“
+nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
+Ablauf der Zeit kommt **Essen wieder möglich**.
 
 ### Kritische Hinweise auf dem iPhone
 

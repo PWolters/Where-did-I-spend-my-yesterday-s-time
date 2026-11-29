@@ -15,7 +15,7 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from dienst import einheit_plural, zahl
+from dienst import einheit_plural, mahlzeit_text, zahl
 
 WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -87,10 +87,9 @@ def erstellen(db, pers, name="", jetzt=None):
             tage = _tage_text(z["tage"])
             if tage:
                 hinweise.append(f"<b>{tage}</b>")
-            if m["essen_vorher_min"]:
-                hinweise.append(f"{m['essen_vorher_min']} Min. vorher nichts essen")
-            if m["essen_nachher_min"]:
-                hinweise.append(f"{m['essen_nachher_min']} Min. danach nichts essen")
+            mahlzeit = mahlzeit_text(m["essen_vorher_min"], m["essen_nachher_min"])
+            if mahlzeit:
+                hinweise.append(mahlzeit)
             if m["hinweis"]:
                 hinweise.append(m["hinweis"])
             zellen = []
@@ -133,8 +132,7 @@ def erstellen(db, pers, name="", jetzt=None):
         daten = [["Medikament", "Stärke", "Hinweise"]]
         for m in bedarf:
             hinweise = [h for h in (
-                f"{m['essen_vorher_min']} Min. vorher nichts essen" if m["essen_vorher_min"] else "",
-                f"{m['essen_nachher_min']} Min. danach nichts essen" if m["essen_nachher_min"] else "",
+                mahlzeit_text(m["essen_vorher_min"], m["essen_nachher_min"]),
                 m["hinweis"]) if h]
             daten.append([Paragraph(f"<b>{m['name']}</b> ({einheit_plural(m['einheit'], 2)})", ZELLE),
                           Paragraph(m["staerke"] or "", ZELLE),

@@ -183,11 +183,12 @@
         <label class="feld">Vorrat (Stück) <input type="text" id="mVorrat" inputmode="decimal" placeholder="leer = nicht zählen"></label>
         <label class="feld">Packungsgröße <input type="text" id="mPackung" inputmode="decimal" placeholder="z. B. 100"></label>
       </div>
+      <div class="feld" style="margin-bottom:4px">Einnahme in Bezug auf die Mahlzeit</div>
       <div class="reihe">
-        <label class="feld">Vorher nichts essen (Min.) <input type="text" id="mVorher" inputmode="numeric" value="0"></label>
-        <label class="feld">Danach nichts essen (Min.) <input type="text" id="mNachher" inputmode="numeric" value="0"></label>
+        <label class="feld">Min. <b>vor</b> der Mahlzeit <input type="text" id="mNachher" inputmode="numeric" value="0" placeholder="z. B. 30"></label>
+        <label class="feld">Min. <b>nach</b> der Mahlzeit <input type="text" id="mVorher" inputmode="numeric" value="0" placeholder="z. B. 60"></label>
       </div>
-      <div class="info" style="margin:-4px 0 10px">Abstände so eintragen, wie Arzt oder Apotheke sie vorgeben. Die App erinnert dann vorher und meldet, wann wieder gegessen werden kann.</div>
+      <div class="info" id="mMahlzeitText" style="margin:-4px 0 10px"></div>
       <label class="feld">Hinweis <input type="text" id="mHinweis" placeholder="z. B. mit einem Glas Wasser"></label>
       <div class="reihe">
         <button class="primaer" id="mSpeichern">Speichern</button>
@@ -497,7 +498,7 @@ async function ladeHeute() {
     fk.innerHTML = einrichten + `<div class="karte faellig"><h2>Jetzt einnehmen</h2>` +
       faellig.map(g => `<div class="zeit">${uhr(g.geplant)} Uhr</div>
         <ul class="medliste">${g.einnahmen.map(e => `<li>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}</li>`).join("")}</ul>
-        ${g.essen_nachher ? `<div class="hinweis">Danach ${g.essen_nachher} Min. nichts essen.</div>` : ""}
+        ${g.mahlzeit ? `<div class="hinweis">${esc(g.mahlzeit)}</div>` : ""}
         ${(g.hinweise || []).map(h => `<div class="hinweis">${esc(h)}</div>`).join("")}`).join("<br>") +
       `<button class="ok gross" id="alleGenommen">✅ Genommen</button>
        <div class="reihe"><button class="gross" id="alleSpaeter" style="font-size:17px">⏰ In ${daten.schlummern} Min. erinnern</button></div>
@@ -609,7 +610,7 @@ async function ladeMedikamente() {
       <div class="kopf"><b>${esc(m.name)} ${esc(m.staerke)}</b>
         ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
       <div class="info">${vorrat}</div>
-      ${m.essen_vorher_min || m.essen_nachher_min ? `<div class="info">Essen: ${m.essen_vorher_min} Min. vorher / ${m.essen_nachher_min} Min. danach nicht</div>` : ""}
+      ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min) ? `<div class="info">Einnahme ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min)}</div>` : ""}
       <div class="reihe" style="margin-top:8px">
         ${m.packung && m.vorrat !== null ? `<button class="klein" data-packung="${m.id}">+1 Packung (${zahl(m.packung)})</button>` : ""}
         ${m.vorrat !== null ? `<button class="klein" data-vorrat="${m.id}">Vorrat zählen</button>` : ""}
@@ -634,6 +635,22 @@ async function ladeMedikamente() {
     await api("DELETE", `api/medikamente/${m.id}`); ladeMedikamente();
   });
 }
+// Wie im Beipackzettel: „30 Min. vor oder 1 Std. nach der Mahlzeit“
+function dauerText(m) { m = Number(m); return m >= 60 && m % 30 === 0 ? `${zahl(m / 60)} Std.` : `${m} Min.`; }
+function mahlzeitText(nachMahlzeit, vorMahlzeit) {
+  const v = Number(vorMahlzeit) || 0, n = Number(nachMahlzeit) || 0;
+  if (v && n) return `${dauerText(v)} vor oder ${dauerText(n)} nach der Mahlzeit`;
+  if (v) return `${dauerText(v)} vor der Mahlzeit`;
+  if (n) return `${dauerText(n)} nach der Mahlzeit`;
+  return "";
+}
+function mahlzeitVorschau() {
+  const t = mahlzeitText($("mVorher").value, $("mNachher").value);
+  $("mMahlzeitText").innerHTML = t
+    ? `Im Plan steht: <b>Einnahme ${esc(t)}</b>. Die App erinnert vorher daran, nichts mehr zu essen, und sagt, ab wann wieder gegessen werden kann.`
+    : "Wie im Beipackzettel, z. B. „30 Minuten vor oder 1 Stunde nach der Mahlzeit“ → 30 und 60 eintragen. Leer lassen, wenn egal.";
+}
+$("mVorher").oninput = mahlzeitVorschau; $("mNachher").oninput = mahlzeitVorschau;
 function medBearbeiten(id) {
   const m = medDaten.find(x => x.id == id) || {};
   $("mId").value = m.id || "";
@@ -641,6 +658,7 @@ function medBearbeiten(id) {
   $("mEinheit").value = m.einheit || "Tablette";
   $("mVorrat").value = m.vorrat ?? ""; $("mPackung").value = m.packung ?? "";
   $("mVorher").value = m.essen_vorher_min || 0; $("mNachher").value = m.essen_nachher_min || 0;
+  mahlzeitVorschau();
   $("mHinweis").value = m.hinweis || "";
   $("mTitel").textContent = m.id ? "Medikament bearbeiten" : "Neues Medikament";
   $("mAbbrechen").hidden = !m.id;

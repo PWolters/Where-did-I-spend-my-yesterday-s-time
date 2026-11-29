@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.3
+- Abstand zur Mahlzeit wie im Beipackzettel: „Einnahme 30 Min. vor oder 1 Std. nach der Mahlzeit“ – in der Eingabe, im Medikationsplan, im Bericht und in den Erinnerungen (mit Uhrzeit der nächsten möglichen Mahlzeit). Gespeicherte Werte bleiben gültig
+
 ## 1.5.2
 - Medikationsplan: Uhrzeiten im Kopf ohne „Uhr“ und zentriert, Stärke rechtsbündig
 

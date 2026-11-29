@@ -122,6 +122,33 @@ def menge_text(menge, einheit):
     return f"{zahl(menge)} {einheit_plural(einheit, menge)}".strip()
 
 
+def dauer_text(minuten):
+    """30 → „30 Min.“, 60 → „1 Std.“, 90 → „1½ Std.“"""
+    m = int(minuten)
+    if m >= 60 and m % 30 == 0:
+        return f"{zahl(m / 60)} Std."
+    return f"{m} Min."
+
+
+def mahlzeit_text(essen_vorher_min, essen_nachher_min):
+    """Abstand zur Mahlzeit in der Sprache des Beipackzettels.
+
+    Gespeichert wird, wie lange vor bzw. nach der Einnahme nicht gegessen
+    werden soll. Das entspricht „Y nach der Mahlzeit“ (vorher nichts essen)
+    bzw. „X vor der Mahlzeit“ (danach nichts essen). Beides zusammen heißt
+    im Beipackzettel „X vor oder Y nach der Mahlzeit“.
+    """
+    vor_mahlzeit = int(essen_nachher_min or 0)
+    nach_mahlzeit = int(essen_vorher_min or 0)
+    if vor_mahlzeit and nach_mahlzeit:
+        return f"{dauer_text(vor_mahlzeit)} vor oder {dauer_text(nach_mahlzeit)} nach der Mahlzeit"
+    if vor_mahlzeit:
+        return f"{dauer_text(vor_mahlzeit)} vor der Mahlzeit"
+    if nach_mahlzeit:
+        return f"{dauer_text(nach_mahlzeit)} nach der Mahlzeit"
+    return ""
+
+
 def menge_gesprochen(menge, einheit):
     """Menge für die Sprachausgabe, z. B. „eine halbe Tablette“."""
     m = round(float(menge), 2)
@@ -394,11 +421,24 @@ class Dienst:
                 hinweise.append(f"{m['name']}: {m['hinweis']}")
         return vorher, nachher, hinweise
 
+    def _mahlzeit_zeile(self, zeilen, ab=None):
+        """„🍽️ Einnahme 30 Min. vor oder 1 Std. nach der Mahlzeit – nächste Mahlzeit ab 08:30“"""
+        vorher, nachher, _ = self._essen_hinweise(zeilen)
+        text = mahlzeit_text(vorher, nachher)
+        if not text:
+            return ""
+        zeile = f"🍽️ Einnahme {text}"
+        if nachher:
+            ab = ab or self.jetzt()
+            zeile += f" – nächste Mahlzeit ab {(ab + timedelta(minutes=nachher)).strftime('%H:%M')} Uhr"
+        return zeile
+
     def _erinnerungstext(self, zeilen):
         teile = self._medikamentliste(zeilen)
-        _, nachher, hinweise = self._essen_hinweise(zeilen)
-        if nachher:
-            teile.append(f"Danach {nachher} Min. nichts essen.")
+        mahlzeit = self._mahlzeit_zeile(zeilen)
+        if mahlzeit:
+            teile.append(mahlzeit)
+        _, _, hinweise = self._essen_hinweise(zeilen)
         teile.extend(hinweise)
         return "\n".join(teile)
 
@@ -609,10 +649,10 @@ class Dienst:
         return ok
 
     async def _whatsapp_ich(self, p, geplant, zeilen):
-        _, nachher, _ = self._essen_hinweise(zeilen)
+        mahlzeit = self._mahlzeit_zeile(zeilen)
         text = (f"💊 *Medikamente {self.uhr(geplant)} Uhr*\n"
                 + "\n".join(self._medikamentliste(zeilen))
-                + (f"\nDanach {nachher} Min. nichts essen." if nachher else ""))
+                + (f"\n{mahlzeit}" if mahlzeit else ""))
         k = f"{p['id']}_{geplant}"
         await self.whatsapp(p, p["whatsapp_ich"], text, geplant, rolle="ich",
                             hinweis="Antworte mit *genommen* oder *später*.",
@@ -795,7 +835,8 @@ class Dienst:
                     and not self.db.schon_gesendet(schluessel):
                 self.db.als_gesendet(schluessel, self.text(jetzt))
                 await self.push(p["benachrichtigen"], "🍽️ Jetzt nichts mehr essen",
-                                f"Um {self.uhr(geplant)} Uhr sind die Medikamente dran:\n"
+                                f"Um {self.uhr(geplant)} Uhr sind die Medikamente dran – Einnahme "
+                                f"{mahlzeit_text(vorher, 0)}:\n"
                                 + "\n".join(self._medikamentliste(zeilen)),
                                 f"medi_vorab_{p['id']}_{geplant}", zeitkritisch=False)
 
@@ -1094,6 +1135,7 @@ class Dienst:
             if g["geplant"]:
                 vorher, nachher, hinweise = self._essen_hinweise(g["einnahmen"])
                 g["essen_vorher"], g["essen_nachher"], g["hinweise"] = vorher, nachher, hinweise
+                g["mahlzeit"] = self._mahlzeit_zeile(g["einnahmen"])
         return gruppen
 
     def naechste(self, pers, jetzt):

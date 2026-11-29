@@ -118,8 +118,8 @@ def _medikament_daten(daten):
         "einheit": str(daten.get("einheit") or "Tablette").strip()[:20] or "Tablette",
         "vorrat": _zahl(daten.get("vorrat"), "Vorrat", 0, 100000, leer_erlaubt=True),
         "packung": _zahl(daten.get("packung"), "Packungsgröße", 0, 100000, leer_erlaubt=True),
-        "essen_vorher_min": int(_zahl(daten.get("essen_vorher_min") or 0, "Essen vorher", 0, 240)),
-        "essen_nachher_min": int(_zahl(daten.get("essen_nachher_min") or 0, "Essen danach", 0, 240)),
+        "essen_vorher_min": int(_zahl(daten.get("essen_vorher_min") or 0, "Abstand nach der Mahlzeit", 0, 240)),
+        "essen_nachher_min": int(_zahl(daten.get("essen_nachher_min") or 0, "Abstand vor der Mahlzeit", 0, 240)),
         "hinweis": str(daten.get("hinweis") or "").strip()[:200],
     }
 

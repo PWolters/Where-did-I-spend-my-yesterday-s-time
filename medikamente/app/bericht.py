@@ -15,7 +15,7 @@ from reportlab.platypus import (Flowable, KeepTogether, Paragraph, SimpleDocTemp
                                 Spacer, Table, TableStyle)
 
 from db import ZUSTAENDE
-from dienst import menge_text
+from dienst import mahlzeit_text, menge_text
 
 WOCHENTAGE = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
 
@@ -206,10 +206,9 @@ def erstellen(db, pers, von, bis, name="", puenktlich_minuten=5, jetzt=None):
                     t += " (" + ", ".join(WOCHENTAGE[int(w)] for w in sorted(p["wochentage"])) + ")"
                 zeiten.append(t)
             hinweise = []
-            if m["essen_vorher_min"]:
-                hinweise.append(f"{m['essen_vorher_min']} Min. vorher nichts essen")
-            if m["essen_nachher_min"]:
-                hinweise.append(f"{m['essen_nachher_min']} Min. danach nichts essen")
+            mahlzeit = mahlzeit_text(m["essen_vorher_min"], m["essen_nachher_min"])
+            if mahlzeit:
+                hinweise.append(f"Einnahme {mahlzeit}")
             if m["hinweis"]:
                 hinweise.append(m["hinweis"])
             zeilen.append([Paragraph(f"<b>{m['name']}</b> {m['staerke']}", TEXT),
