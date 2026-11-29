@@ -1,0 +1,15 @@
+configuration:
+  paperless_url:
+    name: Paperless-ngx-Adresse
+    description: z. B. http://192.168.1.10:8000. Leer = keine Ablage in Paperless, nur PDF-Download.
+  paperless_token:
+    name: Paperless-API-Token
+    description: In Paperless unter Profil → API-Token.
+  paperless_tag:
+    name: Tag
+    description: Tag, mit dem die PDF in Paperless abgelegt wird.
+  paperless_document_type:
+    name: Dokumenttyp
+    description: Optional, Name oder Nummer eines Dokumenttyps in Paperless.
+network:
+  8099/tcp: Weboberfläche direkt, ohne Home-Assistant-Anmeldung (z. B. für einen Reverse Proxy). Leer lassen, wenn nur die Seitenleiste genutzt wird.

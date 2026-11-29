@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<style>
+  @page { size: A4; margin: 2cm; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 10.5pt; color: #1a1a1a; }
+  h1 { font-size: 16pt; color: #2c5282; margin-bottom: 2px; }
+  .meta { color: #666; font-size: 9pt; margin-bottom: 24px; }
+  .msg { margin-top: 18px; padding-top: 14px; border-top: 1px solid #ccc; }
+  .msg-num { font-weight: bold; font-size: 11.5pt; }
+  .msg-head { margin: 4px 0 10px 0; font-size: 9.5pt; color: #333; }
+  .msg-head b { color: #000; }
+  .msg-body { white-space: pre-wrap; line-height: 1.4; }
+</style>
+</head>
+<body>
+  <h1>E-Mail-Konversation: {{ title }}</h1>
+  <div class="meta">
+    Chronologische Zusammenstellung aus {{ file_count }} E-Mail(s), {{ messages|length }} eindeutige Nachricht(en)
+    &middot; erzeugt am {{ generated_at }}
+  </div>
+
+  {% for m in messages %}
+  <div class="msg">
+    <div class="msg-num">{{ loop.index }}. {{ m.subject }}</div>
+    <div class="msg-head">
+      <b>Von:</b> {{ m.sender }}&nbsp;&nbsp;&nbsp;<b>An:</b> {{ m.recipient }}<br>
+      <b>Datum:</b> {{ m.dt.strftime('%d.%m.%Y %H:%M Uhr') if m.dt else m.dt_raw }}
+    </div>
+    <div class="msg-body">{{ m.body|trim }}</div>
+  </div>
+  {% endfor %}
+</body>
+</html>
