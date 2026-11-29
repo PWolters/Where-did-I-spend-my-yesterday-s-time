@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.11.1
+- Zeitstrahl der Eskalation: jede Wiederholung einzeln als ↻ auf dem Strahl und mit Minute in der Liste
+
 ## 1.11.0
 - Einstellungen: neuer Zeitstrahl „So läuft eine Erinnerung ab“ – zeigt Push, kritischen Push, WhatsApp, Durchsage, Anruf, Kontakte, Wiederholungen und „verpasst“ mit Minuten; ändert sich direkt mit den Eingaben und nennt Stufen, die mangels Einstellung nicht greifen
 

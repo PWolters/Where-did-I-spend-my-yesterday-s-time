@@ -1171,7 +1171,7 @@ function eskalationZeichnen() {
         ereignisse.push({name: "WhatsApp", farbe: "#25d366", t, klein: true});
       stufe = Math.max(...neu.map(s => s.nr)); letzte = t;
     } else if (wdh && letzte !== null && t - letzte >= wdh) {
-      ereignisse.push({name: "Wdh.", t, wdh: true, farbe: stufe >= 2 ? "#ef6c00" : "#03a9f4"}); letzte = t;
+      ereignisse.push({name: "↻", t, wdh: true, kritisch: stufe >= 2, farbe: stufe >= 2 ? "#ef6c00" : "#03a9f4"}); letzte = t;
     }
   }
   ereignisse.push({name: "verpasst", t: verpasst, farbe: "#757575"});
@@ -1192,8 +1192,10 @@ function eskalationZeichnen() {
   for (let t = 0; t <= verpasst; t += schritt)
     svg += `<text x="${x(t)}" y="${Y + 22}" font-size="11" text-anchor="middle" fill="var(--leise)">${t}</text>`;
   svg += `<text x="${B - R}" y="${Y + 36}" font-size="10" text-anchor="end" fill="var(--leise)">Minuten</text>`;
+  // Wiederholungen: jede einzeln als offener Kreis mit ↻ darüber
   ereignisse.filter(e => e.wdh).forEach(e =>
-    svg += `<line x1="${x(e.t)}" y1="${Y - 6}" x2="${x(e.t)}" y2="${Y + 6}" stroke="${e.farbe}" stroke-width="2" opacity=".55"/>`);
+    svg += `<circle cx="${x(e.t)}" cy="${Y}" r="4.5" fill="var(--karte)" stroke="${e.farbe}" stroke-width="2"/>
+      <text x="${x(e.t)}" y="${Y - 9}" font-size="11" font-weight="700" text-anchor="middle" fill="${e.farbe}">↻</text>`);
   // erst Linien und Punkte, dann die Beschriftungen (mit Hintergrund-Rand) darüber
   sichtbar.forEach(e => {
     const xe = x(e.t), yt = Y - 16 - e.lane * 17;
@@ -1211,9 +1213,9 @@ function eskalationZeichnen() {
   const text = {Push: "Erinnerung per Push", Kritisch: "kritischer Push – klingelt auch im Stumm-Modus",
                 Durchsage: "Durchsage über die Lautsprecher", Anruf: "Anruf", Kontakte: "Kontakte werden benachrichtigt",
                 WhatsApp: "WhatsApp an mich", verpasst: "als verpasst eingetragen"};
-  $("eskListe").innerHTML = sichtbar.map(e =>
-      `<div><b style="color:${e.farbe};display:inline-block;min-width:64px">${e.t} Min.</b> ${text[e.name] || e.name}</div>`).join("")
-    + (n ? `<div>dazwischen ${n}× Push-Wiederholung (alle ${wdh} Min.) – kleine Striche</div>` : "")
+  $("eskListe").innerHTML = ereignisse.map(e =>
+      `<div${e.wdh ? ' style="opacity:.85"' : ""}><b style="color:${e.farbe};display:inline-block;min-width:64px">${e.t} Min.</b> ${
+        e.wdh ? `↻ Wiederholung (${e.kritisch ? "kritischer Push" : "Push"})` : (text[e.name] || e.name)}</div>`).join("")
     + (hinweise.length ? `<div style="color:var(--leise)">${hinweise.join(" · ")}</div>` : "");
 }
 function anrufFelder() {
