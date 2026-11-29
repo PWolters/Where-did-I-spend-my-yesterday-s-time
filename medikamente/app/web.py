@@ -644,7 +644,15 @@ def app_erstellen(d):
     @routes.post("/api/test")
     async def test(request):
         p = d.konfig(person(request))
-        stufe = (await request.json()).get("stufe")
+        anfrage = await request.json()
+        stufe = anfrage.get("stufe")
+        # Ton aus dem Formular ausprobieren, ohne vorher speichern zu müssen
+        if anfrage.get("kritisch_ton"):
+            if not re.fullmatch(r"[\w .()+-]{1,120}", str(anfrage["kritisch_ton"])):
+                raise ValueError("Ton: bitte nur den Dateinamen")
+            p["kritisch_ton"] = str(anfrage["kritisch_ton"]).strip()
+        if anfrage.get("kritisch_lautstaerke"):
+            p["kritisch_lautstaerke"] = int(anfrage["kritisch_lautstaerke"])
         if stufe == "whatsapp":
             ziele = ([p["whatsapp_ich"]] if p["whatsapp_ich"] else []) + \
                     [k["nummer"] for k in p["whatsapp_kontakte"]]

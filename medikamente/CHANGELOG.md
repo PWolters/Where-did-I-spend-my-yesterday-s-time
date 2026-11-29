@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.14.0
+- Eskalation: eigener Ton und Lautstärke für den kritischen Push, mit „▶ Ausprobieren“ (ohne vorher zu speichern)
+
 ## 1.13.0
 - Neue PZN: **📷 Vorderseite fotografieren** – Texterkennung (lokal, Tesseract) liest Name, Stärke, Darreichungsform und Stückzahl von der Packung und füllt das Formular vor
 

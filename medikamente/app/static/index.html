@@ -339,6 +339,23 @@
         <label class="feld">Kritischer Push nach <input type="number" min="0" max="240" id="sKritisch"></label>
         <label class="feld">Wiederholen alle <input type="number" min="0" max="120" id="sWiederholen"></label>
       </div>
+      <label class="feld">Ton beim kritischen Push
+        <input type="text" id="sTon" list="tonListe" placeholder="default" autocapitalize="off" autocomplete="off" spellcheck="false">
+      </label>
+      <datalist id="tonListe">
+        <option value="default">Standard (Dreiklang)</option>
+        <option value="US-EN-Alexa-Front-Door-Opened.wav"></option>
+        <option value="US-EN-Daisy-Water-Heater-Leak.wav"></option>
+        <option value="US-EN-Morgan-Freeman-Welcome-Home.wav"></option>
+      </datalist>
+      <div class="reihe" style="align-items:flex-end">
+        <label class="feld">Lautstärke <span id="sLautText"></span>
+          <input type="range" min="10" max="100" step="10" id="sLaut" style="min-height:0;padding:0">
+        </label>
+        <button class="klein" id="sTonTest" style="flex:none;width:auto;margin-bottom:12px">▶ Ausprobieren</button>
+      </div>
+      <div class="info">Dateiname eines Tons aus der Companion-App (iPhone: Einstellungen der App → Benachrichtigungen → Töne). Eigene Töne und die iPhone-Systemtöne lassen sich dort importieren („Systemtöne importieren“, danach iPhone neu starten); dann den Namen genau so eintragen, mit Endung. Ist der Name unbekannt, kommt in der Regel der Standardton. Android nutzt den Ton des Kanals „alarm_stream“.</div>
+      <div class="meldung" id="tonMeldung"></div>
       <div class="reihe">
         <label class="feld">Durchsage nach <input type="number" min="0" max="240" id="sDurchsage"></label>
         <label class="feld">Kontakte nach <input type="number" min="0" max="240" id="sKontakte"></label>
@@ -1145,6 +1162,7 @@ async function ladeEinstellungen() {
   const w = j.werte, l = j.listen;
   $("eName").value = w.name || "";
   $("sKritisch").value = w.stufe_kritisch_minuten; $("sWiederholen").value = w.wiederholen_minuten;
+  $("sTon").value = w.kritisch_ton || "default"; $("sLaut").value = w.kritisch_lautstaerke || 100; lautText();
   $("sDurchsage").value = w.stufe_durchsage_minuten; $("sKontakte").value = w.stufe_kontakte_minuten;
   $("sNurZuhause").checked = !!w.durchsage_nur_zuhause; $("sVorab").checked = !!w.vorab_erinnerung;
   $("sSchlummern").value = w.schlummern_minuten; $("sVerpasst").value = w.verpasst_nach_minuten;
@@ -1296,6 +1314,7 @@ $("eSpeichern").onclick = async () => {
       durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt"),
       name: $("eName").value,
       stufe_kritisch_minuten: $("sKritisch").value, wiederholen_minuten: $("sWiederholen").value,
+      kritisch_ton: $("sTon").value.trim() || "default", kritisch_lautstaerke: $("sLaut").value,
       stufe_durchsage_minuten: $("sDurchsage").value, stufe_kontakte_minuten: $("sKontakte").value,
       durchsage_nur_zuhause: $("sNurZuhause").checked, vorab_erinnerung: $("sVorab").checked,
       schlummern_minuten: $("sSchlummern").value, verpasst_nach_minuten: $("sVerpasst").value,
@@ -1397,6 +1416,15 @@ $("pdfMailSenden").onclick = async () => {
   $("pdfMailSenden").disabled = false;
 };
 $("pdfZu").onclick = () => { $("pdfAnsicht").hidden = true; $("pdfSeiten").innerHTML = ""; $("pdfMail").hidden = true; };
+function lautText() { $("sLautText").textContent = $("sLaut").value + " %"; }
+$("sLaut").oninput = lautText;
+$("sTonTest").onclick = async () => {
+  try {
+    const j = await api("POST", "api/test", {stufe: 2, kritisch_ton: $("sTon").value.trim() || "default",
+                                             kritisch_lautstaerke: $("sLaut").value});
+    melden("tonMeldung", "Kritischer Test-Push gesendet – klingt er richtig, unten speichern.");
+  } catch (e) { melden("tonMeldung", e.message, true); }
+};
 document.querySelectorAll("[data-stufe]").forEach(b => b.onclick = async () => {
   try { const j = await api("POST", "api/test", {stufe: b.dataset.stufe}); melden("testMeldung", j.meldung); }
   catch (e) { melden("testMeldung", e.message, true); }

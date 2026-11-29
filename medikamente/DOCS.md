@@ -142,6 +142,14 @@ Hinweise senden dürfen: iPhone-Einstellungen → Mitteilungen → Home Assistan
 → **Kritische Hinweise** an. Mit **Erinnerungen testen → Kritischer Push**
 lässt es sich prüfen.
 
+**Ton und Lautstärke** des kritischen Push stellt jede Person unter
+*Eskalation* ein. Eingetragen wird der Dateiname eines Tons der Companion-App
+(`default` = Dreiklang), z. B. einer der mitgelieferten Töne oder – nach
+*Companion-App → Einstellungen → Benachrichtigungen → Töne → System →
+Systemtöne importieren* und einem Neustart des iPhones – ein iPhone-Systemton.
+Eigene WAV-Dateien lassen sich dort ebenfalls importieren. **▶ Ausprobieren**
+schickt einen kritischen Test-Push mit dem eingetragenen Ton.
+
 ## Konfiguration
 
 Fast alles wird je Person im Reiter **Einstellen** gepflegt. In der

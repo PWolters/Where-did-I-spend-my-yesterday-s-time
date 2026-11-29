@@ -49,6 +49,8 @@ PERSON_STANDARD = {
     # Eskalation
     "vorab_erinnerung": True,
     "stufe_kritisch_minuten": 10,
+    "kritisch_ton": "default",     # Tondatei der Companion-App, z. B. „US-EN-Alexa-…wav“
+    "kritisch_lautstaerke": 100,   # Prozent
     "wiederholen_minuten": 10,
     "stufe_durchsage_minuten": 20,
     "durchsage_nur_zuhause": True,
@@ -70,6 +72,7 @@ PERSON_STANDARD = {
 # Zahlenbereiche der Einstellungen
 BEREICHE = {
     "whatsapp_ich_stufe": (0, 2), "stufe_kritisch_minuten": (0, 240),
+    "kritisch_lautstaerke": (10, 100),
     "wiederholen_minuten": (0, 120), "stufe_durchsage_minuten": (0, 240),
     "stufe_anruf_minuten": (0, 240), "stufe_kontakte_minuten": (0, 240),
     "verpasst_nach_minuten": (15, 720), "schlummern_minuten": (1, 120),
@@ -294,6 +297,9 @@ class Dienst:
                 neu[k] = [str(x) for x in wert if str(x).strip()]
             else:
                 neu[k] = str(wert or "").strip()
+        neu["kritisch_ton"] = neu.get("kritisch_ton") or "default"
+        if not re.fullmatch(r"[\w .()+-]{1,120}", neu["kritisch_ton"]):
+            raise ValueError("Ton: bitte nur den Dateinamen, z. B. default oder Alarm.caf")
         if neu["benachrichtigen"] and not neu["benachrichtigen"].startswith("notify."):
             raise ValueError("Ungültiger Benachrichtigungsdienst")
         if any(not k.startswith("notify.") for k in neu["kontakte"]):
@@ -464,8 +470,13 @@ class Dienst:
         domain, _, dienst = ziel.partition(".")
         return dienst if domain == "notify" else ziel
 
+    @staticmethod
+    def _ton(p):
+        return {"ton": p.get("kritisch_ton") or "default",
+                "lautstaerke": p.get("kritisch_lautstaerke") or 100}
+
     async def push(self, ziel, titel, text, tag, aktionen=None, kritisch=False,
-                   zeitkritisch=True):
+                   zeitkritisch=True, ton="default", lautstaerke=100):
         if not ziel:
             _LOGGER.warning("Keine Mitteilung gesendet – kein Benachrichtigungsdienst gewählt (%s)",
                             titel)
@@ -475,7 +486,8 @@ class Dienst:
         if aktionen:
             daten["actions"] = [{"action": a, "title": t} for a, t in aktionen]
         if kritisch:
-            daten["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0},
+            daten["push"] = {"sound": {"name": ton or "default", "critical": 1,
+                                       "volume": round(max(10, min(100, int(lautstaerke or 100))) / 100, 2)},
                              "interruption-level": "critical"}
             daten["ttl"] = 0
             daten["priority"] = "high"
@@ -525,7 +537,7 @@ class Dienst:
             await self.push(p["benachrichtigen"], titel, text, tag, self._aktionen(p, geplant))
         elif nr == 2:
             await self.push(p["benachrichtigen"], titel, "Noch nicht bestätigt!\n" + text, tag,
-                            self._aktionen(p, geplant), kritisch=True)
+                            self._aktionen(p, geplant), kritisch=True, **self._ton(p))
         elif nr == 3:
             await self._durchsage(p, geplant, zeilen)
         elif nr == 4:
@@ -786,7 +798,7 @@ class Dienst:
                 text = "Noch nicht bestätigt!\n" + text
             await self.push(p["benachrichtigen"], self._titel(p, geplant), text,
                             f"medi_{p['id']}_{geplant}", self._aktionen(p, geplant),
-                            kritisch=kritisch)
+                            kritisch=kritisch, **self._ton(p))
             self.db.ausfuehren("UPDATE einnahmen SET letzte_meldung = ? "
                                "WHERE geplant = ? AND person_id = ? AND status = 'offen'",
                                jetzt_t, geplant, p["id"])
