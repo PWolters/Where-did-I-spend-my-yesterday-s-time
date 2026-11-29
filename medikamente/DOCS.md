@@ -54,17 +54,22 @@ mit „PZN“ oder den quadratischen Code (DataMatrix, securPharm) in den Rahmen
 halten – sobald er erkannt ist, schließt sich die Kamera von selbst. Steht die
 Live-Kamera nicht zur Verfügung, geht es über **Foto aufnehmen** (möglichst
 nah, gerade und ohne Spiegelung). Aus dem
-quadratischen Code liest die App zusätzlich Verfallsdatum und Charge.
+quadratischen Code liest die App zusätzlich Verfallsdatum und Charge. Ist kein
+Code lesbar, lässt sich die PZN auch eintippen („… oder PZN eintippen“).
 
 - **Bekannte Packung:** Die App zeigt das Medikament; ein Tipp bucht die
   Packung in den Vorrat.
-- **Neue PZN:** Als neues Medikament anlegen (Name und Stärke stehen auf der
-  Packung) oder einem vorhandenen Medikament zuordnen – praktisch, wenn die
+- **Neue PZN:** **📷 Vorderseite fotografieren** – die Texterkennung liest
+  Name, Stärke, Darreichungsform und Stückzahl und füllt das Formular vor; bitte
+  mit der Packung vergleichen und speichern. Alternativ **Ohne Foto anlegen**
+  oder einem vorhandenen Medikament zuordnen – praktisch, wenn die
   Apotheke einen anderen Hersteller ausgibt. Die Packungsgröße wird je PZN
   gemerkt.
 
 Einen frei zugänglichen Dienst, der zu einer PZN den Namen liefert, gibt es
-nicht; deshalb wird der Name einmal von Hand eingetragen. **📋 PZN kopieren**
+nicht (die Daten sind bei der IFA lizenziert); deshalb kommt der Vorschlag vom
+Foto. Die Texterkennung (Tesseract) läuft im Add-on selbst, das Foto geht nicht
+ins Internet und wird nicht gespeichert. **📋 PZN kopieren**
 legt die PZN in die Zwischenablage; **📄 Beipackzettel suchen** macht das
 ebenfalls und öffnet die Beipackzettel-Suche der Apotheken Umschau, wo sie
 nur noch eingefügt werden muss. Der Code wird im Browser gelesen (zxing-wasm, im

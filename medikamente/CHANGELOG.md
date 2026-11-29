@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.13.0
+- Neue PZN: **📷 Vorderseite fotografieren** – Texterkennung (lokal, Tesseract) liest Name, Stärke, Darreichungsform und Stückzahl von der Packung und füllt das Formular vor
+
 ## 1.12.0
 - Vorrat: PZN lässt sich auch von Hand eintippen – gleiche Auswertung wie beim Scan (Zuordnen, neu anlegen, Packung einbuchen)
 

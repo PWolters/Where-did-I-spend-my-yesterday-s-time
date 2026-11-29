@@ -28,6 +28,7 @@ import bericht
 import drucken
 import mail
 import medikationsplan
+import packungstext
 from db import ZUSTAENDE
 from dienst import PERSON_STANDARD
 
@@ -408,6 +409,16 @@ def app_erstellen(d):
                      treffer["name"] if treffer else "unbekannt")
         return web.json_response({"ok": True, **ergebnis})
 
+    @routes.post("/api/packungstext")
+    async def packungstext_lesen(request):
+        """Foto der Packungsvorderseite → Vorschlag für Name, Stärke, Einheit, Stückzahl."""
+        person(request)
+        daten = await request.read()
+        if not daten:
+            raise ValueError("Kein Foto erhalten")
+        vorschlag = await packungstext.erkennen(daten)
+        return web.json_response({"ok": True, **vorschlag})
+
     @routes.post("/api/pzn")
     async def pzn_zuordnen(request):
         """PZN einem vorhandenen Medikament zuordnen, optional eine Packung einbuchen."""
@@ -654,7 +665,7 @@ def app_erstellen(d):
         return web.json_response({"ok": True, "meldung": "Test gesendet – Aktionen in der "
                                   "Mitteilung haben hier keine Wirkung."})
 
-    app = web.Application(middlewares=[nur_ingress, fehler_als_json])
+    app = web.Application(middlewares=[nur_ingress, fehler_als_json], client_max_size=25 * 1024 ** 2)
     app.add_routes(routes)
 
     async def sitzung(app_):
