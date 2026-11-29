@@ -56,26 +56,59 @@ def _uhr(minuten):
     return f"{minuten // 60:02d}:{minuten % 60:02d}"
 
 
-def essenssperren(db, pers):
-    """Je Wochentag-Gruppe: (Bezeichnung, Sperrzeiten [(von, bis)], Einnahmen [Minuten]).
+BLAU = colors.HexColor("#1565c0")
+
+
+class Nummer(Flowable):
+    """Kleine Ziffer im Kreis – verbindet Tabelle und Zeitachse."""
+
+    def __init__(self, n, d=5.4 * mm):
+        super().__init__()
+        self.n, self.d = n, d
+        self.width = self.height = d
+
+    def wrap(self, *args):
+        return self.d, self.d
+
+    def draw(self):
+        kreis(self.canv, self.d / 2, self.d / 2, self.n, self.d / 2)
+
+
+def kreis(c, x, y, n, r):
+    c.setFillColor(BLAU)
+    c.setStrokeColor(colors.white)
+    c.setLineWidth(0.6)
+    c.circle(x, y, r, stroke=1, fill=1)
+    c.setFillColor(colors.white)
+    groesse = r * (1.25 if n < 10 else 1.0)
+    c.setFont("Helvetica-Bold", groesse)
+    c.drawCentredString(x, y - groesse * 0.35, str(n))
+
+
+def essenssperren(db, pers, nummern=None):
+    """Je Wochentag-Gruppe: (Bezeichnung, Sperrzeiten [(von, bis)], Einnahmen {Minute: [Nummern]}).
 
     Eine Sperrzeit reicht von „Abstand nach der Mahlzeit“ vor der Einnahme bis
     „Abstand vor der Mahlzeit“ nach der Einnahme. Tage mit gleichem Ergebnis
-    werden zusammengefasst."""
+    werden zusammengefasst. nummern: {(medikament_id, wochentage): Nummer}."""
+    nummern = nummern or {}
     plan = db.plan(pers)
     medikamente = {}
     tage = {}
     for tag in range(7):
-        sperren, einnahmen = [], set()
+        sperren, einnahmen = [], {}
         for p in plan:
             if str(tag) not in p["wochentage"]:
                 continue
             m = medikamente.setdefault(p["medikament_id"], db.medikament(p["medikament_id"]))
             t = _minuten(p["uhrzeit"])
+            nr = nummern.get((p["medikament_id"], "".join(sorted(p["wochentage"]))))
+            einnahmen.setdefault(t, set())
+            if nr:
+                einnahmen[t].add(nr)
             vorher, nachher = int(m["essen_vorher_min"] or 0), int(m["essen_nachher_min"] or 0)
             if vorher or nachher:
                 sperren.append((max(0, t - vorher), min(24 * 60, t + nachher)))
-                einnahmen.add(t)
         # überlappende Sperrzeiten zusammenfassen
         sperren.sort()
         zusammen = []
@@ -84,15 +117,16 @@ def essenssperren(db, pers):
                 zusammen[-1] = (zusammen[-1][0], max(zusammen[-1][1], bis))
             else:
                 zusammen.append((von, bis))
-        tage[tag] = (tuple(zusammen), tuple(sorted(einnahmen)))
+        tage[tag] = (tuple(zusammen),
+                     tuple(sorted((t, tuple(sorted(n))) for t, n in einnahmen.items())))
     gruppen = {}
     for tag, wert in tage.items():
         gruppen.setdefault(wert, []).append(tag)
     ergebnis = []
     for (sperren, einnahmen), liste in gruppen.items():
-        if not sperren:
+        if not einnahmen:
             continue
-        ergebnis.append((_tage_bezeichnung(liste), list(sperren), list(einnahmen)))
+        ergebnis.append((_tage_bezeichnung(liste), list(sperren), dict(einnahmen)))
     ergebnis.sort(key=lambda x: x[0] != "täglich")
     return ergebnis
 
@@ -109,13 +143,21 @@ def _tage_bezeichnung(liste):
 
 
 class Essenszeiten(Flowable):
-    """Zeitachse eines Tages: grün = Essen möglich, rot = nicht essen."""
+    """Zeitachse eines Tages: grün = Essen möglich, rot = nicht essen,
+    darüber je Einnahme die Nummern der Medikamente aus der Tabelle."""
+
+    BALKEN = 7 * mm
+    KREIS = 2.3 * mm          # Radius
+    SKALA = 6 * mm
 
     def __init__(self, breite, zeilen, von, bis):
         super().__init__()
         self.breite, self.zeilen, self.von, self.bis = breite, zeilen, von, bis
-        self.zeile_h = 17 * mm
-        self.height = len(zeilen) * self.zeile_h + 7 * mm
+        self.hoehen = []
+        for _, _, einnahmen in zeilen:
+            stapel = max((len(n) for n in einnahmen.values()), default=0)
+            self.hoehen.append(self.BALKEN + stapel * (2 * self.KREIS + 0.6 * mm) + 5 * mm)
+        self.height = self.SKALA + sum(self.hoehen)
 
     def wrap(self, *args):
         return self.breite, self.height
@@ -126,7 +168,6 @@ class Essenszeiten(Flowable):
 
     def draw(self):
         c = self.canv
-        balken_h = 7 * mm
         # Stundenskala und Raster zuerst, damit Balken und Marken darüber liegen
         c.setFont("Helvetica", 8)
         c.setFillColor(colors.HexColor("#555555"))
@@ -137,32 +178,30 @@ class Essenszeiten(Flowable):
             x = self._x(h * 60)
             c.drawCentredString(x, oben, f"{h:02d}")
             c.line(x, oben - 1.5 * mm, x, 0)
-        for i, (name, sperren, einnahmen) in enumerate(self.zeilen):
-            y = self.height - 7 * mm - (i + 1) * self.zeile_h + 6 * mm
+        y_oben = self.height - self.SKALA
+        for (name, sperren, einnahmen), h in zip(self.zeilen, self.hoehen):
+            y = y_oben - h + 2 * mm               # Unterkante des Balkens
+            y_oben -= h
             c.setFillColor(colors.black)
             c.setFont("Helvetica-Bold", 10)
-            c.drawString(0, y + balken_h / 2 - 3, name)
-            # Grund grün, Sperrzeiten rot
+            c.drawString(0, y + self.BALKEN / 2 - 3, name)
             c.setFillColor(GRUEN)
-            c.rect(self._x(self.von), y, self._x(self.bis) - self._x(self.von), balken_h, stroke=0, fill=1)
+            c.rect(self._x(self.von), y, self._x(self.bis) - self._x(self.von), self.BALKEN,
+                   stroke=0, fill=1)
             c.setFillColor(ROT)
             for von, bis in sperren:
                 von, bis = max(von, self.von), min(bis, self.bis)
                 if bis > von:
-                    c.rect(self._x(von), y, self._x(bis) - self._x(von), balken_h, stroke=0, fill=1)
-            # Einnahmen: Strich im Balken, Dreieck darüber
-            c.setFillColor(colors.black)
-            c.setStrokeColor(colors.black)
-            c.setLineWidth(0.8)
-            for t in einnahmen:
+                    c.rect(self._x(von), y, self._x(bis) - self._x(von), self.BALKEN, stroke=0, fill=1)
+            # Einnahmen: Strich im Balken, darüber die Nummern gestapelt
+            for t, nummern in sorted(einnahmen.items()):
                 x = self._x(t)
-                c.line(x, y, x, y + balken_h)
-                p = c.beginPath()
-                p.moveTo(x, y + balken_h + 0.5 * mm)
-                p.lineTo(x - 1.6 * mm, y + balken_h + 3.2 * mm)
-                p.lineTo(x + 1.6 * mm, y + balken_h + 3.2 * mm)
-                p.close()
-                c.drawPath(p, stroke=0, fill=1)
+                c.setStrokeColor(colors.black)
+                c.setLineWidth(0.8)
+                c.line(x, y, x, y + self.BALKEN)
+                for k, nr in enumerate(nummern):
+                    kreis(c, x, y + self.BALKEN + self.KREIS + 0.6 * mm
+                          + k * (2 * self.KREIS + 0.6 * mm), nr, self.KREIS)
 
 
 def essensfenster(sperren):
@@ -177,31 +216,36 @@ def essensfenster(sperren):
     return " · ".join(teile) or "keine"
 
 
-def zeitachse(db, pers, breite):
-    zeilen = essenssperren(db, pers)
+def zeitachse(db, pers, breite, nummern):
+    zeilen = essenssperren(db, pers, nummern)
     if not zeilen:
         return []
-    frueh = min(von for _, sperren, _ in zeilen for von, _ in sperren)
-    von = min(6 * 60, (frueh // 60) * 60)
-    legende = Table([["", "Essen möglich", "", "nicht essen", "▼", "Einnahme"]],
-                    colWidths=[5 * mm, 30 * mm, 5 * mm, 30 * mm, 5 * mm, 30 * mm],
-                    rowHeights=[5 * mm])
+    mit_sperren = any(sperren for _, sperren, _ in zeilen)
+    frueh = min([von for _, sperren, _ in zeilen for von, _ in sperren] +
+                [t - 30 for _, _, einnahmen in zeilen for t in einnahmen])
+    von = max(0, min(6 * 60, (frueh // 60) * 60))
+    legende = Table([["", "Essen möglich", "", "nicht essen", Nummer(1, 4.6 * mm),
+                      "Nummer des Medikaments in der Tabelle"]],
+                    colWidths=[5 * mm, 30 * mm, 5 * mm, 30 * mm, 7 * mm, 80 * mm],
+                    rowHeights=[5.5 * mm])
     legende.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (0, 0), GRUEN), ("BACKGROUND", (2, 0), (2, 0), ROT),
         ("FONTSIZE", (0, 0), (-1, -1), 9), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 3), ("ALIGN", (4, 0), (4, 0), "CENTER")]))
-    return [KeepTogether([
-        Paragraph("Wann darf gegessen werden?", H2),
+    teile = [
+        Paragraph("Einnahmen und Essenszeiten" if mit_sperren else "Einnahmezeiten", H2),
         Essenszeiten(breite, zeilen, von, 24 * 60),
         Spacer(1, 2 * mm),
         legende,
         Spacer(1, 2 * mm),
-    ] + [Paragraph(f"<b>Essen möglich{'' if len(zeilen) == 1 and name == 'täglich' else ' ' + name}:</b> "
-                   f"{essensfenster(sperren)}", TEXT) for name, sperren, _ in zeilen] + [
-        Spacer(1, 1 * mm),
-        Paragraph("Rot = Abstand zu einer Einnahme laut Plan (Einnahme vor bzw. nach der Mahlzeit).",
-                  KLEIN),
-    ])]
+    ]
+    if mit_sperren:
+        teile += [Paragraph(f"<b>Essen möglich{'' if len(zeilen) == 1 and name == 'täglich' else ' ' + name}:</b> "
+                            f"{essensfenster(sperren)}", TEXT) for name, sperren, _ in zeilen]
+        teile += [Spacer(1, 1 * mm),
+                  Paragraph("Rot = Abstand zu einer Einnahme laut Plan (Einnahme vor bzw. nach der "
+                            "Mahlzeit).", KLEIN)]
+    return [KeepTogether(teile)]
 
 
 def zeilen_und_zeiten(db, pers):
@@ -242,10 +286,12 @@ def erstellen(db, pers, name="", jetzt=None):
     if zeilen:
         # Bei sehr vielen Einnahmezeiten werden die Spalten schmaler
         zeit_breite = max(16 * mm, min(24 * mm, (breite - 150 * mm) / max(len(zeiten), 1)))
-        hinweis_breite = breite - 64 * mm - 28 * mm - zeit_breite * len(zeiten)
-        kopf = ["Medikament", "Stärke"] + list(zeiten) + ["Hinweise"]
+        hinweis_breite = breite - 9 * mm - 58 * mm - 28 * mm - zeit_breite * len(zeiten)
+        kopf = ["", "Medikament", "Stärke"] + list(zeiten) + ["Hinweise"]
         daten = [kopf]
-        for z in zeilen:
+        nummern = {}
+        for nr, z in enumerate(zeilen, start=1):
+            nummern[(z["medikament_id"], z["tage"])] = nr
             m = z["medikament"]
             hinweise = []
             tage = _tage_text(z["tage"])
@@ -261,18 +307,21 @@ def erstellen(db, pers, name="", jetzt=None):
                 menge = z["mengen"].get(zeit)
                 zellen.append(Paragraph(zahl(menge), MENGE) if menge else
                               Paragraph('<font color="#bbbbbb">–</font>', MENGE))
-            daten.append([Paragraph(f"<b>{m['name']}</b><br/>"
+            daten.append([Nummer(nr), Paragraph(f"<b>{m['name']}</b><br/>"
                                     f"<font size=9 color='#555555'>{m['einheit']}</font>", ZELLE),
                           Paragraph(m["staerke"] or "", RECHTS)] + zellen +
                          [Paragraph("<br/>".join(hinweise), ZELLE)])
-        t = Table(daten, colWidths=[64 * mm, 28 * mm] + [zeit_breite] * len(zeiten) +
+        t = Table(daten, colWidths=[9 * mm, 58 * mm, 28 * mm] + [zeit_breite] * len(zeiten) +
                   [max(hinweis_breite, 40 * mm)], repeatRows=1)
         stil = [
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, 0), 10),
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3f2fd")),
-            ("ALIGN", (1, 0), (1, 0), "RIGHT"),                 # „Stärke“
-            ("ALIGN", (2, 0), (1 + len(zeiten), 0), "CENTER"),  # Uhrzeiten
+            ("ALIGN", (2, 0), (2, 0), "RIGHT"),                 # „Stärke“
+            ("ALIGN", (3, 0), (2 + len(zeiten), 0), "CENTER"),  # Uhrzeiten
+            ("ALIGN", (0, 1), (0, -1), "CENTER"),               # Nummern
+            ("LEFTPADDING", (0, 0), (0, -1), 2),
+            ("RIGHTPADDING", (0, 0), (0, -1), 2),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#b0bec5")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
@@ -285,7 +334,7 @@ def erstellen(db, pers, name="", jetzt=None):
         teile.append(t)
         teile.append(Spacer(1, 2 * mm))
         teile.append(Paragraph("Zahlen = Anzahl je Einnahme (z. B. ½ = eine halbe Tablette).", KLEIN))
-        teile.extend(zeitachse(db, pers, breite))
+        teile.extend(zeitachse(db, pers, breite, nummern))
     else:
         teile.append(Paragraph("Es sind keine Einnahmezeiten hinterlegt.", TEXT))
 

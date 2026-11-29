@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0
+- Medikationsplan: Jedes Medikament bekommt eine Nummer im Kreis; die Zeitachse zeigt über jeder Einnahme die Nummern der Medikamente, die dann dran sind (alle Einnahmen, nicht nur die mit Abstand zum Essen)
+- Zeitachse heißt jetzt „Einnahmen und Essenszeiten“
+
 ## 1.8.1
 - Liste „Heute“: Knöpfe ✅ und „Auslassen“ stehen jetzt bündig untereinander
 
