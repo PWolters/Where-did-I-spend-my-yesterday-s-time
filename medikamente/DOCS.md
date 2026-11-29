@@ -176,6 +176,12 @@ je Medikament, eine Spalte je Einnahmezeit, in den Zellen die Menge, dazu
 Hinweise (Abstand zum Essen, „nur Mo–Fr“ usw.) und Medikamente ohne feste
 Zeit unter „Bei Bedarf“.
 
+Darunter zeigt eine Zeitachse **„Wann darf gegessen werden?“**: grün sind die
+Zeiten, in denen gegessen werden kann, rot die Abstände zu den Einnahmen
+(aus „vor/nach der Mahlzeit“). Die freien Zeiten stehen zusätzlich als
+Uhrzeiten darunter, z. B. „bis 06:15 · 07:45–08:15 · ab 21:45“. Weichen
+Wochentage voneinander ab, bekommt jede Variante eine eigene Zeile.
+
 ## Anzeigen, Teilen, Drucken, Mailen
 
 Bericht und Medikationsplan werden gleich behandelt: Sie erscheinen in der

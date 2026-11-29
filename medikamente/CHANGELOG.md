@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.8.0
+- Medikationsplan: neue Zeitachse „Wann darf gegessen werden?“ – grün = Essen möglich, rot = Abstand zu einer Einnahme, darunter die Essenszeiten als Uhrzeiten; unterschiedliche Wochentage in eigenen Zeilen
+
 ## 1.7.0
 - Packung scannen mit Live-Kamera: Code in den Rahmen halten, die App erkennt ihn automatisch – kein Auslösen nötig
 - Ist die Live-Kamera nicht verfügbar, geht es wie bisher per „Foto aufnehmen“

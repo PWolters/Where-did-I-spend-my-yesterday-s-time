@@ -13,7 +13,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer,
+                                Table, TableStyle)
 
 from dienst import einheit_plural, mahlzeit_text, zahl
 
@@ -38,6 +39,169 @@ def _tage_text(tage):
     if tage == "56":
         return "nur Sa und So"
     return "nur " + ", ".join(WOCHENTAGE[int(t)] for t in tage)
+
+
+# --- Zeitachse „Wann darf gegessen werden?“ --------------------------------
+
+GRUEN = colors.HexColor("#66bb6a")
+ROT = colors.HexColor("#ef9a9a")
+
+
+def _minuten(uhrzeit):
+    h, m = uhrzeit.split(":")
+    return int(h) * 60 + int(m)
+
+
+def _uhr(minuten):
+    return f"{minuten // 60:02d}:{minuten % 60:02d}"
+
+
+def essenssperren(db, pers):
+    """Je Wochentag-Gruppe: (Bezeichnung, Sperrzeiten [(von, bis)], Einnahmen [Minuten]).
+
+    Eine Sperrzeit reicht von „Abstand nach der Mahlzeit“ vor der Einnahme bis
+    „Abstand vor der Mahlzeit“ nach der Einnahme. Tage mit gleichem Ergebnis
+    werden zusammengefasst."""
+    plan = db.plan(pers)
+    medikamente = {}
+    tage = {}
+    for tag in range(7):
+        sperren, einnahmen = [], set()
+        for p in plan:
+            if str(tag) not in p["wochentage"]:
+                continue
+            m = medikamente.setdefault(p["medikament_id"], db.medikament(p["medikament_id"]))
+            t = _minuten(p["uhrzeit"])
+            vorher, nachher = int(m["essen_vorher_min"] or 0), int(m["essen_nachher_min"] or 0)
+            if vorher or nachher:
+                sperren.append((max(0, t - vorher), min(24 * 60, t + nachher)))
+                einnahmen.add(t)
+        # überlappende Sperrzeiten zusammenfassen
+        sperren.sort()
+        zusammen = []
+        for von, bis in sperren:
+            if zusammen and von <= zusammen[-1][1]:
+                zusammen[-1] = (zusammen[-1][0], max(zusammen[-1][1], bis))
+            else:
+                zusammen.append((von, bis))
+        tage[tag] = (tuple(zusammen), tuple(sorted(einnahmen)))
+    gruppen = {}
+    for tag, wert in tage.items():
+        gruppen.setdefault(wert, []).append(tag)
+    ergebnis = []
+    for (sperren, einnahmen), liste in gruppen.items():
+        if not sperren:
+            continue
+        ergebnis.append((_tage_bezeichnung(liste), list(sperren), list(einnahmen)))
+    ergebnis.sort(key=lambda x: x[0] != "täglich")
+    return ergebnis
+
+
+def _tage_bezeichnung(liste):
+    t = "".join(str(x) for x in sorted(liste))
+    if t == "0123456":
+        return "täglich"
+    if t == "01234":
+        return "Mo–Fr"
+    if t == "56":
+        return "Sa, So"
+    return ", ".join(WOCHENTAGE[x] for x in sorted(liste))
+
+
+class Essenszeiten(Flowable):
+    """Zeitachse eines Tages: grün = Essen möglich, rot = nicht essen."""
+
+    def __init__(self, breite, zeilen, von, bis):
+        super().__init__()
+        self.breite, self.zeilen, self.von, self.bis = breite, zeilen, von, bis
+        self.zeile_h = 17 * mm
+        self.height = len(zeilen) * self.zeile_h + 7 * mm
+
+    def wrap(self, *args):
+        return self.breite, self.height
+
+    def _x(self, minuten):
+        links = 20 * mm
+        return links + (minuten - self.von) / (self.bis - self.von) * (self.breite - links)
+
+    def draw(self):
+        c = self.canv
+        balken_h = 7 * mm
+        # Stundenskala und Raster zuerst, damit Balken und Marken darüber liegen
+        c.setFont("Helvetica", 8)
+        c.setFillColor(colors.HexColor("#555555"))
+        c.setStrokeColor(colors.HexColor("#cccccc"))
+        c.setLineWidth(0.3)
+        oben = self.height - 4 * mm
+        for h in range(self.von // 60, self.bis // 60 + 1):
+            x = self._x(h * 60)
+            c.drawCentredString(x, oben, f"{h:02d}")
+            c.line(x, oben - 1.5 * mm, x, 0)
+        for i, (name, sperren, einnahmen) in enumerate(self.zeilen):
+            y = self.height - 7 * mm - (i + 1) * self.zeile_h + 6 * mm
+            c.setFillColor(colors.black)
+            c.setFont("Helvetica-Bold", 10)
+            c.drawString(0, y + balken_h / 2 - 3, name)
+            # Grund grün, Sperrzeiten rot
+            c.setFillColor(GRUEN)
+            c.rect(self._x(self.von), y, self._x(self.bis) - self._x(self.von), balken_h, stroke=0, fill=1)
+            c.setFillColor(ROT)
+            for von, bis in sperren:
+                von, bis = max(von, self.von), min(bis, self.bis)
+                if bis > von:
+                    c.rect(self._x(von), y, self._x(bis) - self._x(von), balken_h, stroke=0, fill=1)
+            # Einnahmen: Strich im Balken, Dreieck darüber
+            c.setFillColor(colors.black)
+            c.setStrokeColor(colors.black)
+            c.setLineWidth(0.8)
+            for t in einnahmen:
+                x = self._x(t)
+                c.line(x, y, x, y + balken_h)
+                p = c.beginPath()
+                p.moveTo(x, y + balken_h + 0.5 * mm)
+                p.lineTo(x - 1.6 * mm, y + balken_h + 3.2 * mm)
+                p.lineTo(x + 1.6 * mm, y + balken_h + 3.2 * mm)
+                p.close()
+                c.drawPath(p, stroke=0, fill=1)
+
+
+def essensfenster(sperren):
+    """Freie Zeiten eines Tages als Text: „bis 06:15 · 07:45–08:15 · ab 21:45“"""
+    teile, frei_ab = [], 0
+    for von, bis in sperren:
+        if von > frei_ab:
+            teile.append(f"bis {_uhr(von)}" if frei_ab == 0 else f"{_uhr(frei_ab)}–{_uhr(von)}")
+        frei_ab = max(frei_ab, bis)
+    if frei_ab < 24 * 60:
+        teile.append(f"ab {_uhr(frei_ab)}" if teile or frei_ab else "ganztägig")
+    return " · ".join(teile) or "keine"
+
+
+def zeitachse(db, pers, breite):
+    zeilen = essenssperren(db, pers)
+    if not zeilen:
+        return []
+    frueh = min(von for _, sperren, _ in zeilen for von, _ in sperren)
+    von = min(6 * 60, (frueh // 60) * 60)
+    legende = Table([["", "Essen möglich", "", "nicht essen", "▼", "Einnahme"]],
+                    colWidths=[5 * mm, 30 * mm, 5 * mm, 30 * mm, 5 * mm, 30 * mm],
+                    rowHeights=[5 * mm])
+    legende.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (0, 0), GRUEN), ("BACKGROUND", (2, 0), (2, 0), ROT),
+        ("FONTSIZE", (0, 0), (-1, -1), 9), ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 3), ("ALIGN", (4, 0), (4, 0), "CENTER")]))
+    return [KeepTogether([
+        Paragraph("Wann darf gegessen werden?", H2),
+        Essenszeiten(breite, zeilen, von, 24 * 60),
+        Spacer(1, 2 * mm),
+        legende,
+        Spacer(1, 2 * mm),
+    ] + [Paragraph(f"<b>Essen möglich{'' if len(zeilen) == 1 and name == 'täglich' else ' ' + name}:</b> "
+                   f"{essensfenster(sperren)}", TEXT) for name, sperren, _ in zeilen] + [
+        Spacer(1, 1 * mm),
+        Paragraph("Rot = Abstand zu einer Einnahme laut Plan (Einnahme vor bzw. nach der Mahlzeit).",
+                  KLEIN),
+    ])]
 
 
 def zeilen_und_zeiten(db, pers):
@@ -121,6 +285,7 @@ def erstellen(db, pers, name="", jetzt=None):
         teile.append(t)
         teile.append(Spacer(1, 2 * mm))
         teile.append(Paragraph("Zahlen = Anzahl je Einnahme (z. B. ½ = eine halbe Tablette).", KLEIN))
+        teile.extend(zeitachse(db, pers, breite))
     else:
         teile.append(Paragraph("Es sind keine Einnahmezeiten hinterlegt.", TEXT))
 
