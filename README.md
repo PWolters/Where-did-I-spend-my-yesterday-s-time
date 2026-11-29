@@ -1,14 +1,12 @@
-# Where did I spend my yesterday's time?
+# Peter Wolters – Home Assistant Add-ons
 
-If you don't remember where you have been yesterday and how much time you spent where – just take a look at your printer's output tray.
-
-Home-Assistant-Add-on, das jeden Morgen eine Statusseite über den Vortag als PDF erstellt, ausdruckt und per E-Mail verschickt.
+Eigene Add-ons für Home Assistant. · *My own add-ons for Home Assistant – English summary below.*
 
 | Add-on | Beschreibung |
 |---|---|
+| [Medikamente](medikamente/) | Medikamentenpläne für mehrere Personen mit eskalierenden Erinnerungen (Push, kritisch, Durchsage, Anruf, WhatsApp, Kontakte), Vorrat mit Packungs-Scan, On/Off-Tagebuch, Medikationsplan und Arztbericht – anzeigen, drucken, mailen |
+| [Statusbericht](statusbericht/) | Aufenthaltsorte der Bewohner am Vortag als Zeitstrahl, Top-3-Orte mit Dauer – jeden Morgen als PDF gedruckt (IPP/CUPS) und per E-Mail |
 | [Helper Exporter](helper_exporter_addon/) | Exportiert input_number, input_text, input_boolean, input_datetime aus .storage nach YAML |
-| [Statusbericht](statusbericht/) | Aufenthaltsorte der Bewohner als Zeitstrahl, Top-3-Orte mit Dauer – Druck per IPP/CUPS und E-Mail |
-| [Medikamente](medikamente/) | Medikamentenpläne für mehrere Personen mit eskalierenden Erinnerungen (Push, kritisch, Durchsage, Anruf, WhatsApp, Kontakte), Vorrat, On/Off-Tagebuch, Medikationsplan und Arztbericht – anzeigen, drucken, mailen |
 
 ## Installation
 
@@ -18,4 +16,24 @@ Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories → hinzufü
 https://github.com/PWolters/ha-addons
 ```
 
-Danach erscheinen **Statusbericht** und **Medikamente** im Add-on Store. Details zur Konfiguration in [statusbericht/DOCS.md](statusbericht/DOCS.md) und [medikamente/DOCS.md](medikamente/DOCS.md).
+Details zur Konfiguration in [medikamente/DOCS.md](medikamente/DOCS.md) und [statusbericht/DOCS.md](statusbericht/DOCS.md).
+
+---
+
+## English
+
+Add-ons for Home Assistant. The user interfaces and documentation are in German; the add-on options are translated.
+
+| Add-on | What it does |
+|---|---|
+| **Medikamente** (medication) | Medication plans for several people, each tied to their own Home Assistant user. Reminders escalate until someone confirms: push → critical push → speaker announcement → phone call (ha-sip) → contacts, plus WhatsApp. Tracks stock with barcode scanning of German medicine packs (PZN, securPharm DataMatrix), keeps an on/off mobility diary (e.g. for Parkinson's) and creates a medication plan and a report for the doctor as PDF – view, share, print or e-mail. |
+| **Statusbericht** (status report) | Every morning a PDF page showing where the household members spent the previous day (colored timeline, top 3 places with duration) – printed via IPP/CUPS and sent by e-mail. |
+| **Helper Exporter** | Exports helpers (input_number, input_text, input_boolean, input_datetime) from `.storage` to YAML. |
+
+### Installation
+
+Settings → Add-ons → Add-on Store → ⋮ → Repositories → add `https://github.com/PWolters/ha-addons`.
+
+Some features are specific to Germany (PZN, securPharm codes, links to German package-leaflet search).
+
+**Note:** The medication add-on is a reminder aid, not a medical device. Dosage and timing follow your doctor's plan.

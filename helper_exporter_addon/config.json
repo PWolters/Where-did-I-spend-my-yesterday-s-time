@@ -2,7 +2,7 @@
   "name": "Helper Exporter",
   "version": "1.0.0",
   "slug": "helper_exporter_addon",
-  "description": "Exportiert input_number, input_text, input_boolean, input_datetime aus .storage nach YAML",
+  "description": "Exportiert Helfer (input_number, input_text, input_boolean, input_datetime) aus .storage nach YAML · Exports helpers from .storage to YAML",
   "arch": [
     "aarch64",
     "amd64"
