@@ -114,5 +114,5 @@ def auswerten(text):
         raise ValueError("In diesem Code steht keine PZN – bitte den Strichcode mit „PZN“ "
                          "oder den quadratischen DataMatrix-Code fotografieren")
     if not pzn_gueltig(pzn):
-        raise ValueError(f"PZN {pzn} ist ungültig (Prüfziffer) – bitte noch einmal scannen")
+        raise ValueError(f"PZN {pzn} ist ungültig (Prüfziffer) – bitte noch einmal scannen bzw. die Ziffern prüfen")
     return {"pzn": pzn, "verfall": ergebnis.get("verfall"), "charge": ergebnis.get("charge")}

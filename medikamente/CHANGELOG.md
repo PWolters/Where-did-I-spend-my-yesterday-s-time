@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.12.0
+- Vorrat: PZN lässt sich auch von Hand eintippen – gleiche Auswertung wie beim Scan (Zuordnen, neu anlegen, Packung einbuchen)
+
 ## 1.11.1
 - Zeitstrahl der Eskalation: jede Wiederholung einzeln als ↻ auf dem Strahl und mit Minute in der Liste
 

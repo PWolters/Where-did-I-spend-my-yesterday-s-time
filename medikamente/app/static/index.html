@@ -191,6 +191,10 @@
       <div class="info">Halte den Strichcode mit „PZN“ oder den quadratischen Code auf der Packung in den Rahmen – die Kamera erkennt ihn von selbst.</div>
       <input type="file" id="scanDatei" accept="image/*" capture="environment" hidden>
       <button class="primaer gross" id="scanKnopf">📷 Packung scannen</button>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:stretch">
+        <input type="text" id="pznEingabe" inputmode="numeric" maxlength="12" placeholder="… oder PZN eintippen" style="flex:1">
+        <button class="gross" id="pznPruefen" style="flex:none;width:auto;padding:0 18px">Weiter</button>
+      </div>
       <div class="meldung" id="scanMeldung"></div>
       <div id="scanErgebnis"></div>
     </div>
@@ -915,6 +919,20 @@ async function liveScan() {
   }
 }
 $("scanKnopf").onclick = () => liveScan();
+// --- PZN von Hand eintippen (läuft durch dieselbe Auswertung wie ein Scan)
+async function pznHand() {
+  const text = $("pznEingabe").value.replace(/PZN|[\s-]/gi, "");
+  if (!text) return;
+  if (!/^\d{7,8}$/.test(text)) { melden("scanMeldung", "Die PZN hat 8 Ziffern (steht auf der Packung hinter „PZN“)", true); return; }
+  $("scanErgebnis").innerHTML = ""; $("scanMeldung").textContent = "";
+  try {
+    const ergebnis = await api("POST", "api/scan", {text});
+    $("pznEingabe").value = "";
+    scanZeigen(ergebnis);
+  } catch (e) { melden("scanMeldung", e.message, true); }
+}
+$("pznPruefen").onclick = pznHand;
+$("pznEingabe").onkeydown = (e) => { if (e.key === "Enter") pznHand(); };
 $("kameraZu").onclick = () => kameraStoppen();
 $("kameraFoto").onclick = () => { kameraStoppen(); zxingLaden().catch(() => {}); $("scanDatei").click(); };
 
