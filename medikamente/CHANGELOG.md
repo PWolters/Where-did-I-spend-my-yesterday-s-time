@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.0
+- Neu: **Packung scannen** im Reiter Vorrat – Strichcode mit „PZN“ oder den quadratischen securPharm-Code fotografieren. Erkannt werden PZN, Verfallsdatum und Charge
+- Unbekannte PZN: als neues Medikament anlegen oder einem vorhandenen zuordnen (z. B. anderer Hersteller), Packungsgröße wird gemerkt
+- Bekannte PZN: Packung mit einem Tipp zum Vorrat hinzufügen
+- Der Code wird direkt im Browser gelesen (zxing-wasm, im Add-on enthalten, kein Internet nötig)
+
 ## 1.5.3
 - Abstand zur Mahlzeit wie im Beipackzettel: „Einnahme 30 Min. vor oder 1 Std. nach der Mahlzeit“ – in der Eingabe, im Medikationsplan, im Bericht und in den Erinnerungen (mit Uhrzeit der nächsten möglichen Mahlzeit). Gespeicherte Werte bleiben gültig
 

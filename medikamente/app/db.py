@@ -83,6 +83,14 @@ CREATE TABLE IF NOT EXISTS termine (    -- einmalige spätere Mitteilungen
     erledigt INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS pzn (        -- gescannte Packungen → Medikament
+    pzn TEXT NOT NULL,
+    person_id INTEGER NOT NULL,
+    medikament_id INTEGER NOT NULL,
+    packung REAL,                      -- Stück in dieser Packung
+    PRIMARY KEY (pzn, person_id)
+);
+
 CREATE TABLE IF NOT EXISTS gesendet (   -- verhindert doppelte Mitteilungen
     schluessel TEXT PRIMARY KEY,
     zeit TEXT NOT NULL
@@ -230,8 +238,30 @@ class Datenbank:
             if self.eine("SELECT 1 AS x FROM einnahmen WHERE medikament_id = ? LIMIT 1", mid):
                 self.ausfuehren("UPDATE medikamente SET aktiv = 0 WHERE id = ?", mid)
                 return "deaktiviert"
+            self.ausfuehren("DELETE FROM pzn WHERE medikament_id = ?", mid)
             self.ausfuehren("DELETE FROM medikamente WHERE id = ?", mid)
             return "geloescht"
+
+    # --- PZN (gescannte Packungen) -----------------------------------------
+
+    def pzn_suchen(self, pers, pzn):
+        return self.eine("SELECT z.pzn, z.packung AS pzn_packung, m.* FROM pzn z "
+                         "JOIN medikamente m ON m.id = z.medikament_id "
+                         "WHERE z.pzn = ? AND z.person_id = ?", pzn, pers)
+
+    def pzn_zuordnen(self, pers, pzn, mid, packung=None):
+        self.ausfuehren("INSERT OR REPLACE INTO pzn (pzn, person_id, medikament_id, packung) "
+                        "VALUES (?, ?, ?, ?)", pzn, pers, mid, packung)
+
+    def pzn_je_medikament(self, pers):
+        ergebnis = {}
+        for z in self.alle("SELECT * FROM pzn WHERE person_id = ? ORDER BY pzn", pers):
+            ergebnis.setdefault(z["medikament_id"], []).append(
+                {"pzn": z["pzn"], "packung": z["packung"]})
+        return ergebnis
+
+    def pzn_loeschen(self, pers, pzn):
+        return self.ausfuehren("DELETE FROM pzn WHERE pzn = ? AND person_id = ?", pzn, pers)
 
     def vorrat_aendern(self, mid, differenz):
         self.ausfuehren("UPDATE medikamente SET vorrat = MAX(0, vorrat + ?) "
@@ -361,6 +391,7 @@ class Datenbank:
         plan_ids = "SELECT p.id FROM plan p JOIN medikamente m ON m.id = p.medikament_id " \
                    "WHERE m.person_id = ?"
         if alles:
+            self.ausfuehren("DELETE FROM pzn WHERE person_id = ?", pers)
             anzahl["plan"] = self.ausfuehren(f"DELETE FROM plan WHERE id IN ({plan_ids})", pers)
             anzahl["medikamente"] = self.ausfuehren("DELETE FROM medikamente WHERE person_id = ?",
                                                     pers)

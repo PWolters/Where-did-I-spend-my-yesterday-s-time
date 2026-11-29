@@ -162,12 +162,22 @@
   <!-- ================= MEDIKAMENTE ================= -->
   <section data-seite="medikamente" hidden>
     <div class="karte">
+      <h2>Packung scannen</h2>
+      <div class="info">Fotografiere den Strichcode mit „PZN“ oder den quadratischen Code auf der Packung – so nah, dass er das Bild gut ausfüllt.</div>
+      <input type="file" id="scanDatei" accept="image/*" capture="environment" hidden>
+      <button class="primaer gross" id="scanKnopf">📷 Packung scannen</button>
+      <div class="meldung" id="scanMeldung"></div>
+      <div id="scanErgebnis"></div>
+    </div>
+    <div class="karte">
       <h2>Medikamente &amp; Vorrat</h2>
       <div id="medListe"></div>
     </div>
     <div class="karte">
       <h2 id="mTitel">Neues Medikament</h2>
       <input type="hidden" id="mId">
+      <input type="hidden" id="mPzn">
+      <div class="hinweis" id="mPznText" hidden></div>
       <label class="feld">Name <input type="text" id="mName" placeholder="z. B. Levodopa/Benserazid"></label>
       <div class="reihe">
         <label class="feld">Stärke <input type="text" id="mStaerke" placeholder="100/25 mg"></label>
@@ -611,6 +621,7 @@ async function ladeMedikamente() {
         ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
       <div class="info">${vorrat}</div>
       ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min) ? `<div class="info">Einnahme ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min)}</div>` : ""}
+      ${(m.pzn || []).length ? `<div class="info">PZN ${m.pzn.map(z => esc(z.pzn) + (z.packung ? ` (${zahl(z.packung)} St.)` : "")).join(", ")}</div>` : ""}
       <div class="reihe" style="margin-top:8px">
         ${m.packung && m.vorrat !== null ? `<button class="klein" data-packung="${m.id}">+1 Packung (${zahl(m.packung)})</button>` : ""}
         ${m.vorrat !== null ? `<button class="klein" data-vorrat="${m.id}">Vorrat zählen</button>` : ""}
@@ -660,6 +671,7 @@ function medBearbeiten(id) {
   $("mVorher").value = m.essen_vorher_min || 0; $("mNachher").value = m.essen_nachher_min || 0;
   mahlzeitVorschau();
   $("mHinweis").value = m.hinweis || "";
+  $("mPzn").value = ""; $("mPznText").hidden = true;
   $("mTitel").textContent = m.id ? "Medikament bearbeiten" : "Neues Medikament";
   $("mAbbrechen").hidden = !m.id;
   if (m.id) $("mName").scrollIntoView({behavior: "smooth", block: "center"});
@@ -672,11 +684,117 @@ $("mSpeichern").onclick = async () => {
                 essen_vorher_min: $("mVorher").value, essen_nachher_min: $("mNachher").value,
                 hinweis: $("mHinweis").value};
   if (id) body.aktiv = true;
+  if (!id && $("mPzn").value) body.pzn = $("mPzn").value;
   try {
     await api(id ? "PUT" : "POST", id ? `api/medikamente/${id}` : "api/medikamente", body);
     melden("mMeldung", "Gespeichert"); medBearbeiten(null); ladeMedikamente();
   } catch (e) { melden("mMeldung", e.message, true); }
 };
+
+// ---------------- Packung scannen ----------------
+// Der Code wird im Browser gelesen (zxing-wasm, liegt im Add-on – kein Internet nötig).
+let zxingBereit = null;
+function zxingLaden() {
+  if (!zxingBereit) zxingBereit = new Promise((ok, fehler) => {
+    const s = document.createElement("script");
+    s.src = "static/zxing/zxing-reader.js";
+    s.onload = () => {
+      ZXingWASM.prepareZXingModule({overrides: {locateFile: (pfad, prefix) =>
+        pfad.endsWith(".wasm") ? new URL("static/zxing/" + pfad, document.baseURI).href : prefix + pfad}});
+      ok(ZXingWASM);
+    };
+    s.onerror = () => { zxingBereit = null; fehler(new Error("Barcode-Leser konnte nicht geladen werden")); };
+    document.head.appendChild(s);
+  });
+  return zxingBereit;
+}
+const SCAN_FORMATE = ["DataMatrix", "PZN", "Code39", "EAN13", "Code128"];
+async function codesLesen(datei) {
+  const Z = await zxingLaden();
+  const optionen = {tryHarder: true, formats: SCAN_FORMATE, maxNumberOfSymbols: 4, textMode: "Plain"};
+  // Große Handyfotos verkleinern – schneller und meist zuverlässiger
+  const bild = await createImageBitmap(datei);
+  const faktor = Math.min(1, 2000 / Math.max(bild.width, bild.height));
+  const leinwand = document.createElement("canvas");
+  leinwand.width = Math.round(bild.width * faktor); leinwand.height = Math.round(bild.height * faktor);
+  const ctx = leinwand.getContext("2d");
+  ctx.drawImage(bild, 0, 0, leinwand.width, leinwand.height);
+  let treffer = await Z.readBarcodes(ctx.getImageData(0, 0, leinwand.width, leinwand.height), optionen);
+  if (!treffer.length && faktor < 1) treffer = await Z.readBarcodes(datei, optionen);
+  // DataMatrix zuerst (enthält auch Verfall und Charge), dann PZN-Strichcode
+  const rang = (t) => t.format === "DataMatrix" ? 0 : (t.format === "PZN" || t.format.startsWith("Code39")) ? 1 : 2;
+  return treffer.filter(t => t.isValid !== false && t.text).sort((a, b) => rang(a) - rang(b));
+}
+$("scanKnopf").onclick = () => { zxingLaden().catch(() => {}); $("scanDatei").click(); };
+$("scanDatei").onchange = async () => {
+  const datei = $("scanDatei").files[0];
+  $("scanDatei").value = "";
+  if (!datei) return;
+  $("scanErgebnis").innerHTML = "";
+  melden("scanMeldung", "Code wird gelesen …");
+  try {
+    const codes = await codesLesen(datei);
+    if (!codes.length) throw new Error("Kein Code erkannt – bitte näher heran, gerade und ohne Spiegelung noch einmal fotografieren");
+    let ergebnis = null, letzterFehler = null;
+    for (const c of codes) {
+      try { ergebnis = await api("POST", "api/scan", {text: c.text}); break; }
+      catch (e) { letzterFehler = e; }
+    }
+    if (!ergebnis) throw letzterFehler;
+    $("scanMeldung").textContent = "";
+    scanZeigen(ergebnis);
+  } catch (e) { melden("scanMeldung", e.message, true); }
+};
+function scanZeigen(r) {
+  const extra = [r.verfall ? `verwendbar bis ${esc(r.verfall)}` : "", r.charge ? `Charge ${esc(r.charge)}` : ""].filter(Boolean).join(" · ");
+  const el = $("scanErgebnis");
+  if (r.medikament) {
+    const m = r.medikament;
+    el.innerHTML = `<div class="gruppe" style="border-top:1px solid var(--linie);margin-top:12px;padding-top:12px">
+      <div class="zeit" style="font-size:19px">✅ ${esc(m.name)} ${esc(m.staerke)}</div>
+      <div class="info">PZN ${esc(r.pzn)}${extra ? " · " + extra : ""}${m.aktiv ? "" : " · <b>inaktiv</b>"}</div>
+      <label class="feld" style="margin-top:10px">Stück in dieser Packung
+        <input type="text" id="scanStueck" inputmode="decimal" value="${m.packung ? zahl(m.packung).replace("½", ".5") : ""}" placeholder="z. B. 100"></label>
+      <button class="ok gross" id="scanEinbuchen">Zum Vorrat hinzufügen</button></div>`;
+    $("scanEinbuchen").onclick = async () => {
+      try {
+        const j = await api("POST", `api/medikamente/${m.id}/vorrat`, {plus: $("scanStueck").value});
+        el.innerHTML = ""; melden("scanMeldung", `${m.name}: Vorrat jetzt ${zahl(j.vorrat)}`); ladeMedikamente();
+      } catch (e) { melden("scanMeldung", e.message, true); }
+    };
+    return;
+  }
+  const vorhandene = medDaten.filter(x => x.aktiv);
+  el.innerHTML = `<div class="gruppe" style="border-top:1px solid var(--linie);margin-top:12px;padding-top:12px">
+    <div class="zeit" style="font-size:19px">PZN ${esc(r.pzn)}</div>
+    <div class="info">${extra ? extra + " · " : ""}noch keinem Medikament zugeordnet ·
+      <a href="https://www.google.com/search?q=PZN+${encodeURIComponent(r.pzn)}" target="_blank" rel="noopener">im Web nachschlagen</a></div>
+    <button class="primaer gross" id="scanNeu">Als neues Medikament anlegen</button>
+    ${vorhandene.length ? `<div class="info" style="margin-top:14px">… oder einem vorhandenen zuordnen, z. B. bei einem anderen Hersteller:</div>
+    <label class="feld" style="margin-top:6px">Medikament <select id="scanMed">${vorhandene.map(x =>
+      `<option value="${x.id}">${esc(x.name)} ${esc(x.staerke)}</option>`).join("")}</select></label>
+    <div class="reihe">
+      <label class="feld">Stück in der Packung <input type="text" id="scanPackung" inputmode="decimal" placeholder="z. B. 100"></label>
+      <label class="feld" style="display:flex;gap:8px;align-items:center;color:var(--text)">
+        <input type="checkbox" id="scanBuchen" checked style="width:22px;height:22px;min-height:0;flex:none"> zum Vorrat</label>
+    </div>
+    <button class="gross" id="scanZuordnen" style="font-size:17px">Zuordnen</button>` : ""}</div>`;
+  $("scanNeu").onclick = () => {
+    medBearbeiten(null);
+    $("mPzn").value = r.pzn;
+    $("mPznText").textContent = `📦 PZN ${r.pzn} wird diesem Medikament zugeordnet – Name und Stärke stehen auf der Packung.`;
+    $("mPznText").hidden = false;
+    el.innerHTML = "";
+    $("mName").scrollIntoView({behavior: "smooth", block: "center"}); $("mName").focus();
+  };
+  if (vorhandene.length) $("scanZuordnen").onclick = async () => {
+    try {
+      await api("POST", "api/pzn", {pzn: r.pzn, medikament_id: $("scanMed").value,
+                                    packung: $("scanPackung").value, einbuchen: $("scanBuchen").checked});
+      el.innerHTML = ""; melden("scanMeldung", "Zugeordnet – beim nächsten Scan wird die Packung erkannt"); ladeMedikamente();
+    } catch (e) { melden("scanMeldung", e.message, true); }
+  };
+}
 
 // ---------------- Plan ----------------
 let planDaten = [];

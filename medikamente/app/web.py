@@ -11,6 +11,7 @@ import glob
 import ipaddress
 import json
 import logging
+import mimetypes
 import os
 import re
 import shutil
@@ -22,6 +23,7 @@ from aiohttp import web
 
 import aiohttp
 
+import barcode
 import bericht
 import drucken
 import mail
@@ -32,6 +34,9 @@ from dienst import PERSON_STANDARD
 _LOGGER = logging.getLogger("medikamente.web")
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+
+# Für den Barcode-Leser (WebAssembly) – sonst lädt der Browser langsamer
+mimetypes.add_type("application/wasm", ".wasm")
 
 # Ingress-Anfragen kommen ausschließlich vom Supervisor
 ERLAUBT = [ipaddress.ip_network(n) for n in
@@ -299,14 +304,24 @@ def app_erstellen(d):
     async def medikamente(request):
         pers = person(request)
         aktive = {v["id"]: v for v in d.vorrat_uebersicht(pers)}
-        liste = [aktive.get(m["id"], {**m, "pro_tag": 0, "reichweite": None, "leer_am": None})
+        pzn = d.db.pzn_je_medikament(pers)
+        liste = [{**aktive.get(m["id"], {**m, "pro_tag": 0, "reichweite": None, "leer_am": None}),
+                  "pzn": pzn.get(m["id"], [])}
                  for m in d.db.medikamente(pers)]
         return web.json_response({"medikamente": liste,
                                   "warnung_tage": d.konfig(pers)["vorrat_warnung_tage"]})
 
     @routes.post("/api/medikamente")
     async def medikament_neu(request):
-        mid = d.db.medikament_speichern(person(request), _medikament_daten(await request.json()))
+        pers = person(request)
+        daten = await request.json()
+        felder = _medikament_daten(daten)
+        pzn = str(daten.get("pzn") or "").strip()
+        if pzn and not barcode.pzn_gueltig(pzn):
+            raise ValueError("Ungültige PZN")
+        mid = d.db.medikament_speichern(pers, felder)
+        if pzn:
+            d.db.pzn_zuordnen(pers, pzn, mid, felder["packung"])
         await d.sensoren(erzwingen=True)
         return web.json_response({"ok": True, "id": mid})
 
@@ -337,7 +352,9 @@ def app_erstellen(d):
         if not m:
             raise web.HTTPNotFound()
         daten = await request.json()
-        if daten.get("packung"):
+        if daten.get("plus") not in (None, ""):
+            neu = float(m["vorrat"] or 0) + _zahl(daten.get("plus"), "Anzahl", 0, 10000)
+        elif daten.get("packung"):
             if not m["packung"]:
                 raise ValueError("Keine Packungsgröße hinterlegt")
             neu = float(m["vorrat"] or 0) + float(m["packung"]) * int(daten.get("anzahl") or 1)
@@ -346,6 +363,52 @@ def app_erstellen(d):
         d.db.ausfuehren("UPDATE medikamente SET vorrat = ? WHERE id = ?", neu, mid)
         await d.sensoren(erzwingen=True)
         return web.json_response({"ok": True, "vorrat": neu})
+
+    # --- Packung scannen ---------------------------------------------------
+    # Der Code wird im Browser gelesen (zxing-wasm); hier wird er ausgewertet.
+
+    @routes.post("/api/scan")
+    async def scan(request):
+        pers = person(request)
+        daten = await request.json()
+        ergebnis = barcode.auswerten(daten.get("text"))
+        treffer = d.db.pzn_suchen(pers, ergebnis["pzn"])
+        if treffer:
+            ergebnis["medikament"] = {
+                "id": treffer["id"], "name": treffer["name"], "staerke": treffer["staerke"],
+                "einheit": treffer["einheit"], "aktiv": treffer["aktiv"],
+                "vorrat": treffer["vorrat"],
+                "packung": treffer["pzn_packung"] or treffer["packung"]}
+        _LOGGER.info("Packung gescannt: PZN %s (%s)", ergebnis["pzn"],
+                     treffer["name"] if treffer else "unbekannt")
+        return web.json_response({"ok": True, **ergebnis})
+
+    @routes.post("/api/pzn")
+    async def pzn_zuordnen(request):
+        """PZN einem vorhandenen Medikament zuordnen, optional eine Packung einbuchen."""
+        pers = person(request)
+        daten = await request.json()
+        pzn = str(daten.get("pzn") or "")
+        if not barcode.pzn_gueltig(pzn):
+            raise ValueError("Ungültige PZN")
+        mid = int(daten.get("medikament_id") or 0)
+        m = d.db.medikament(mid, pers)
+        if not m:
+            raise ValueError("Bitte ein Medikament wählen")
+        packung = _zahl(daten.get("packung"), "Packungsgröße", 0, 10000, leer_erlaubt=True)
+        d.db.pzn_zuordnen(pers, pzn, mid, packung)
+        if not m["packung"] and packung:
+            d.db.ausfuehren("UPDATE medikamente SET packung = ? WHERE id = ?", packung, mid)
+        if daten.get("einbuchen") and packung:
+            d.db.ausfuehren("UPDATE medikamente SET vorrat = COALESCE(vorrat, 0) + ? WHERE id = ?",
+                            packung, mid)
+        await d.sensoren(erzwingen=True)
+        return web.json_response({"ok": True})
+
+    @routes.delete("/api/pzn/{pzn}")
+    async def pzn_loeschen(request):
+        d.db.pzn_loeschen(person(request), request.match_info["pzn"])
+        return web.json_response({"ok": True})
 
     # --- Plan -------------------------------------------------------------
 
