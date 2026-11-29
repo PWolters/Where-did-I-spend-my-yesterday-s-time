@@ -20,7 +20,7 @@ _LOGGER = logging.getLogger("medikamente")
 # Aktionskennungen in den Mitteilungen der Companion-App:
 #   MEDI_OK_<person>_<geplant>   (ältere Mitteilungen ohne <person>_)
 AKTION = re.compile(r"^MEDI_(OK|OKK|SPAETER|SKIP)_(?:(\d+)_)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$")
-AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(?:(\d+)_)?(on|off|dyskinesie|schlaf)$")
+AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(?:(\d+)_)?(on|off|dyskinesie)$")
 
 STUFEN = {
     1: "Erinnerung",
@@ -971,15 +971,79 @@ class Dienst:
             "medikamente": [f"{menge_text(menge, m['einheit'])} {m['name']}"]})
 
     async def tagebuch(self, pers, zustand, notiz="", quelle="web"):
+        # Ältere Befehle/Automationen: „schlaf“ = eingeschlafen, „wach“ = aufgewacht
+        if zustand in ("schlaf", "eingeschlafen"):
+            return await self.schlaf(pers, "eingeschlafen", quelle=quelle)
+        if zustand in ("wach", "aufgewacht"):
+            return await self.schlaf(pers, "aufgewacht", quelle=quelle)
         if zustand not in ZUSTAENDE and zustand != "notiz":
             raise ValueError(f"Unbekannter Zustand: {zustand}")
         p = self.konfig(pers)
         jetzt = self.jetzt()
+        # Wer seine Beweglichkeit einträgt, ist wach – offenen Schlaf beenden
+        offen = self.db.schlaf_offen(pers)
+        if offen and zustand in ZUSTAENDE:
+            self.db.ausfuehren("UPDATE schlaf SET bis = ? WHERE id = ?", self.text(jetzt), offen["id"])
         self.db.tagebuch_eintragen(pers, self.text(jetzt), zustand, notiz)
         await self.ha.event_ausloesen("medikamente_tagebuch", {
             "person": p["name"], "zustand": zustand, "notiz": notiz, "quelle": quelle})
         await self.push_loeschen(p["benachrichtigen"], f"medi_tagebuch_{pers}")
         await self.sensoren(jetzt, erzwingen=True)
+
+    # --- Schlaf -----------------------------------------------------------
+
+    def _zeit_pruefen(self, text, name):
+        """„YYYY-MM-DDTHH:MM[:SS]“ → normierter Text; nicht in der Zukunft."""
+        if not text:
+            return self.text(self.jetzt())
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?", str(text)):
+            raise ValueError(f"{name}: ungültige Zeit")
+        zeit = self.lokal(str(text)[:16])
+        if zeit > self.jetzt() + timedelta(minutes=1):
+            raise ValueError(f"{name} liegt in der Zukunft")
+        return self.text(zeit)
+
+    async def schlaf(self, pers, aktion, zeit=None, quelle="web"):
+        """„eingeschlafen“ beginnt eine Schlafphase, „aufgewacht“ beendet die offene."""
+        p = self.konfig(pers)
+        zeit = self._zeit_pruefen(zeit, "Uhrzeit")
+        offen = self.db.schlaf_offen(pers)
+        if aktion == "eingeschlafen":
+            if offen:
+                raise ValueError(f"Schläft bereits seit {self.uhr(offen['von'])} Uhr")
+            if self.db.schlaf_ueberschneidung(pers, zeit, None):
+                raise ValueError("Überschneidet sich mit einer eingetragenen Schlafphase")
+            self.db.ausfuehren("INSERT INTO schlaf (person_id, von) VALUES (?, ?)", pers, zeit)
+            await self.push_loeschen(p["benachrichtigen"], f"medi_tagebuch_{pers}")
+        elif aktion == "aufgewacht":
+            if not offen:
+                raise ValueError("Es ist keine Schlafphase offen")
+            if zeit <= offen["von"]:
+                raise ValueError(f"Aufwachen muss nach dem Einschlafen "
+                                 f"({self.uhr(offen['von'])} Uhr) liegen")
+            self.db.ausfuehren("UPDATE schlaf SET bis = ? WHERE id = ?", zeit, offen["id"])
+        else:
+            raise ValueError("Unbekannte Aktion")
+        _LOGGER.info("%s: %s um %s (%s)", p["name"], aktion, zeit[:16], quelle)
+        await self.ha.event_ausloesen("medikamente_schlaf", {
+            "person": p["name"], "aktion": aktion, "zeit": zeit, "quelle": quelle})
+        await self.sensoren(self.jetzt(), erzwingen=True)
+
+    async def schlaf_aendern(self, pers, sid, von, bis):
+        phase = self.db.schlaf_phase(pers, sid)
+        if not phase:
+            raise ValueError("Schlafphase nicht gefunden")
+        von = self._zeit_pruefen(von, "Eingeschlafen")
+        bis = self._zeit_pruefen(bis, "Aufgewacht") if bis else None
+        if bis and bis <= von:
+            raise ValueError("„Aufgewacht“ muss nach „Eingeschlafen“ liegen")
+        if not bis and self.db.eine("SELECT 1 AS x FROM schlaf WHERE person_id = ? AND bis IS NULL "
+                                    "AND id != ?", pers, sid):
+            raise ValueError("Es ist schon eine andere Schlafphase offen")
+        if self.db.schlaf_ueberschneidung(pers, von, bis, ohne_id=sid):
+            raise ValueError("Überschneidet sich mit einer anderen Schlafphase")
+        self.db.ausfuehren("UPDATE schlaf SET von = ?, bis = ? WHERE id = ?", von, bis, sid)
+        await self.sensoren(self.jetzt(), erzwingen=True)
 
     # --- Zurücksetzen -----------------------------------------------------
 
@@ -1093,7 +1157,7 @@ class Dienst:
 
     async def _tagebuch_abfragen(self, p, jetzt):
         stunden = int(p["tagebuch_abfrage_stunden"] or 0)
-        if not stunden:
+        if not stunden or self.db.schlaf_offen(p["id"]):
             return
         h, m = (int(x) for x in (p["tagebuch_von"] or "08:00").split(":"))
         bis = p["tagebuch_bis"] or "21:00"
@@ -1204,7 +1268,12 @@ class Dienst:
                     "reichweite_tage": v["reichweite"], "leer_am": v["leer_am"]})
 
         letzter = self.db.letzter_tagebucheintrag(pers)
-        if letzter:
+        schlaf = self.db.schlaf_offen(pers)
+        if schlaf:
+            await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_beweglichkeit", "schlaf", {
+                "friendly_name": f"{name}: Beweglichkeit (Tagebuch)", "icon": "mdi:sleep",
+                "bezeichnung": "Schlaf", "eingetragen": self.lokal(schlaf["von"]).isoformat()})
+        elif letzter:
             await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_beweglichkeit", letzter["zustand"], {
                 "friendly_name": f"{name}: Beweglichkeit (Tagebuch)", "icon": "mdi:walk",
                 "bezeichnung": ZUSTAENDE.get(letzter["zustand"]),

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.10.0
+- **Schlaf als Zeitraum:** Der Knopf heißt je nach Zustand „😴 Eingeschlafen“ oder „☀️ Aufgewacht“ (mit „schläft seit …“). Die Uhrzeit lässt sich beim Eintragen ändern – praktisch, wenn man es erst später einträgt
+- Schlafphasen im Tagebuch bearbeiten (Einschlaf- und Aufwachzeit) oder löschen; Überschneidungen werden verhindert
+- Ein Eintrag ON/OFF/Überbewegungen während einer offenen Schlafphase beendet sie automatisch
+- Bericht: Schlaf wird von „eingeschlafen“ bis „aufgewacht“ dargestellt (auch über Mitternacht) und schneidet Beweglichkeits-Einträge ab; neue Zeile „Schlaf (erfasst)“
+- Keine Tagebuch-Abfrage per Push während des Schlafs
+- Bisherige „Schlaf“-Einträge werden übernommen: als Schlafphase bis zum nächsten Tagebucheintrag (höchstens 12 Stunden); ohne Folgeeintrag entfallen sie
+
 ## 1.9.0
 - Medikationsplan: Jedes Medikament bekommt eine Nummer im Kreis; die Zeitachse zeigt über jeder Einnahme die Nummern der Medikamente, die dann dran sind (alle Einnahmen, nicht nur die mit Abstand zum Essen)
 - Zeitachse heißt jetzt „Einnahmen und Essenszeiten“

@@ -156,9 +156,15 @@ Add-on-Konfiguration stehen nur Werte, die für alle gelten:
 
 ## On/Off-Tagebuch
 
-Vier Zustände: **ON** (gut beweglich), **OFF** (unbeweglich), **ON mit
-Überbewegungen** (Dyskinesien) und **Schlaf**, jeweils mit optionaler Notiz.
-Ein Eintrag gilt bis zum nächsten, höchstens 3 Stunden. Eintragen geht über
+Drei Zustände: **ON** (gut beweglich), **OFF** (unbeweglich) und **ON mit
+Überbewegungen** (Dyskinesien), jeweils mit optionaler Notiz. Ein Eintrag gilt
+bis zum nächsten, höchstens 3 Stunden.
+
+**Schlaf** wird als Zeitraum erfasst: Der Knopf heißt „😴 Eingeschlafen“ bzw.
+„☀️ Aufgewacht“. Die Uhrzeit ist beim Eintragen vorbelegt und änderbar; im
+Reiter Tagebuch lassen sich Schlafphasen nachträglich bearbeiten oder löschen.
+Wer während einer Schlafphase ON/OFF/Überbewegungen einträgt, ist wach – die
+Phase endet dann automatisch. Eintragen geht über
 die Weboberfläche, über die Knöpfe der Tagebuch-Abfrage und per Automation.
 
 ## Bericht für den Arzt
@@ -237,7 +243,7 @@ Weitere Befehle:
 ```yaml
 input: {aktion: spaeter, person: Peter}
 input: {aktion: ausgelassen, person: Peter, geplant: "2026-11-28T08:00"}
-input: {aktion: tagebuch, person: Peter, zustand: off, notiz: "Treppe schwer"}   # on | off | dyskinesie | schlaf
+input: {aktion: tagebuch, person: Peter, zustand: off, notiz: "Treppe schwer"}   # on | off | dyskinesie | eingeschlafen | aufgewacht
 ```
 
 ## Daten

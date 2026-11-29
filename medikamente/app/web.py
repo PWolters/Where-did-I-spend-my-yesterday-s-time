@@ -232,6 +232,7 @@ def app_erstellen(d):
             "naechste": {"geplant": geplant,
                          "medikamente": d._medikamentliste(zeilen) if zeilen else []},
             "tagebuch": d.db.tagebuch(pers, tag, tag + "T99"),
+            "schlaf": d.db.schlaf_offen(pers),
             "zustaende": ZUSTAENDE,
             "medikamente": [{"id": m["id"], "name": m["name"], "staerke": m["staerke"],
                              "einheit": m["einheit"]}
@@ -290,8 +291,32 @@ def app_erstellen(d):
         pers = person(request)
         bis = _tag(request.query.get("bis") or d.jetzt().date().isoformat(), "Bis")
         von = _tag(request.query.get("von") or (bis - timedelta(days=6)).isoformat(), "Von")
-        return web.json_response({"eintraege": d.db.tagebuch(
-            pers, von.isoformat(), (bis + timedelta(days=1)).isoformat()), "zustaende": ZUSTAENDE})
+        von_t, bis_t = von.isoformat(), (bis + timedelta(days=1)).isoformat()
+        return web.json_response({"eintraege": d.db.tagebuch(pers, von_t, bis_t),
+                                  "schlaf": d.db.schlafphasen(pers, von_t, bis_t),
+                                  "zustaende": ZUSTAENDE})
+
+    # --- Schlaf -----------------------------------------------------------
+
+    @routes.post("/api/schlaf")
+    async def schlaf(request):
+        daten = await request.json()
+        await d.schlaf(person(request), str(daten.get("aktion") or ""), daten.get("zeit") or None)
+        return web.json_response({"ok": True})
+
+    @routes.put("/api/schlaf/{sid}")
+    async def schlaf_aendern(request):
+        daten = await request.json()
+        await d.schlaf_aendern(person(request), int(request.match_info["sid"]),
+                               daten.get("von"), daten.get("bis") or None)
+        return web.json_response({"ok": True})
+
+    @routes.delete("/api/schlaf/{sid}")
+    async def schlaf_loeschen(request):
+        d.db.ausfuehren("DELETE FROM schlaf WHERE id = ? AND person_id = ?",
+                        int(request.match_info["sid"]), person(request))
+        await d.sensoren(erzwingen=True)
+        return web.json_response({"ok": True})
 
     @routes.delete("/api/tagebuch/{tid}")
     async def tagebuch_loeschen(request):

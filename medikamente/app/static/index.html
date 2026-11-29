@@ -142,7 +142,15 @@
         <button class="zustand z-on" data-zustand="on">ON<br><small>gut beweglich</small></button>
         <button class="zustand z-off" data-zustand="off">OFF<br><small>unbeweglich</small></button>
         <button class="zustand z-dyskinesie" data-zustand="dyskinesie">Über&shy;bewegungen</button>
-        <button class="zustand z-schlaf" data-zustand="schlaf">Schlaf</button>
+        <button class="zustand z-schlaf" id="schlafKnopf">😴 Eingeschlafen</button>
+      </div>
+      <div id="schlafPanel" hidden style="margin-top:10px">
+        <label class="feld"><span id="schlafFrage">Eingeschlafen um</span>
+          <input type="datetime-local" id="schlafZeit"></label>
+        <div class="reihe">
+          <button class="primaer" id="schlafSpeichern">Speichern</button>
+          <button id="schlafAbbrechen">Abbrechen</button>
+        </div>
       </div>
       <label class="feld" style="margin-top:10px">Notiz (optional)
         <input type="text" id="tbNotiz" placeholder="z. B. Zittern rechts, Treppe schwer">
@@ -588,6 +596,7 @@ async function ladeHeute() {
     });
   }
 
+  schlafKnopfZeigen();
   medikamente = daten.medikamente;
   const sel = $("zMed"), alt = sel.value;
   sel.innerHTML = medikamente.map(m => `<option value="${m.id}">${esc(m.name)} ${esc(m.staerke)}</option>`).join("");
@@ -599,8 +608,37 @@ document.querySelectorAll("button[data-zustand]").forEach(b => b.onclick = async
     await api("POST", "api/tagebuch", {zustand: b.dataset.zustand, notiz: $("tbNotiz").value});
     $("tbNotiz").value = "";
     melden("tbMeldung", `Eingetragen: ${b.innerText.replace(/\n/g, " ")} um ${new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit"})}`);
+    if (daten.schlaf) ladeHeute();       // Eintrag beendet den Schlaf
   } catch (e) { melden("tbMeldung", e.message, true); }
 });
+
+// --- Schlaf: „Eingeschlafen“ / „Aufgewacht“, Uhrzeit änderbar (oft trägt man es später ein)
+function lokalJetzt() {
+  const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 16);
+}
+function schlafKnopfZeigen() {
+  const s = daten.schlaf;
+  $("schlafKnopf").innerHTML = s
+    ? `☀️ Aufgewacht<br><small>schläft seit ${uhr(s.von)}</small>`
+    : "😴 Eingeschlafen";
+}
+$("schlafKnopf").onclick = () => {
+  $("schlafFrage").textContent = daten.schlaf ? "Aufgewacht um" : "Eingeschlafen um";
+  $("schlafZeit").value = lokalJetzt();
+  $("schlafZeit").max = lokalJetzt();
+  $("schlafPanel").hidden = false;
+};
+$("schlafAbbrechen").onclick = () => { $("schlafPanel").hidden = true; };
+$("schlafSpeichern").onclick = async () => {
+  const aktion = daten.schlaf ? "aufgewacht" : "eingeschlafen";
+  try {
+    await api("POST", "api/schlaf", {aktion, zeit: $("schlafZeit").value});
+    $("schlafPanel").hidden = true;
+    melden("tbMeldung", `${aktion === "aufgewacht" ? "Aufgewacht" : "Eingeschlafen"} um ${$("schlafZeit").value.slice(11, 16)} eingetragen`);
+    await ladeHeute();
+  } catch (e) { melden("tbMeldung", e.message, true); }
+};
 
 $("zSpeichern").onclick = async () => {
   try {
@@ -611,18 +649,43 @@ $("zSpeichern").onclick = async () => {
 };
 
 // ---------------- Tagebuch ----------------
+function dauerSeit(von, bis) {
+  const min = Math.round((new Date(bis) - new Date(von)) / 60000);
+  const h = Math.floor(min / 60), m = min % 60;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : `${m} min`;
+}
 async function ladeTagebuch() {
   const j = await api("GET", "api/tagebuch");
   const el = $("tbListe");
-  if (!j.eintraege.length) { el.innerHTML = `<div class="leer">Noch keine Einträge.</div>`; return; }
+  const posten = [
+    ...j.eintraege.map(e => ({zeit: e.zeit, art: "eintrag", e})),
+    ...j.schlaf.map(s => ({zeit: s.von, art: "schlaf", s})),
+  ].sort((a, b) => b.zeit.localeCompare(a.zeit));
+  if (!posten.length) { el.innerHTML = `<div class="leer">Noch keine Einträge.</div>`; return; }
   let tag = "";
-  el.innerHTML = j.eintraege.slice().reverse().map(e => {
-    const d = new Date(e.zeit); let kopf = "";
-    if (e.zeit.slice(0, 10) !== tag) {
-      tag = e.zeit.slice(0, 10);
+  el.innerHTML = posten.map(x => {
+    const d = new Date(x.zeit); let kopf = "";
+    if (x.zeit.slice(0, 10) !== tag) {
+      tag = x.zeit.slice(0, 10);
       kopf = `<h2 style="margin-top:14px">${WT_LANG[(d.getDay() + 6) % 7]}, ${d.toLocaleDateString("de-DE")}</h2>`;
     }
-    const farbe = {on: "var(--on)", off: "var(--off)", dyskinesie: "var(--dys)", schlaf: "var(--schlaf)"}[e.zustand] || "var(--linie)";
+    if (x.art === "schlaf") {
+      const s = x.s;
+      const text = s.bis ? `😴 Schlaf bis ${uhr(s.bis)} (${dauerSeit(s.von, s.bis)})` : "😴 eingeschlafen – schläft noch";
+      return kopf + `<div class="tb-eintrag" id="schlaf-${s.id}"><span><span class="punkt" style="background:var(--schlaf)"></span>
+        <b>${uhr(s.von)}</b> ${text}</span>
+        <span style="display:flex;gap:6px"><button class="klein" data-schlaf-bearbeiten="${s.id}">✎</button>
+        <button class="klein gefahr" data-schlaf-loeschen="${s.id}">✕</button></span></div>
+        <div class="karte" id="schlafEdit-${s.id}" hidden style="box-shadow:none;border:1px solid var(--linie)">
+          <label class="feld">Eingeschlafen <input type="datetime-local" data-von value="${s.von.slice(0, 16)}"></label>
+          <label class="feld">Aufgewacht <input type="datetime-local" data-bis value="${s.bis ? s.bis.slice(0, 16) : ""}"></label>
+          <div class="info" style="margin:-4px 0 8px">„Aufgewacht“ leer lassen, wenn noch geschlafen wird.</div>
+          <div class="reihe"><button class="primaer" data-schlaf-speichern="${s.id}">Speichern</button>
+            <button data-schlaf-zu="${s.id}">Abbrechen</button></div>
+        </div>`;
+    }
+    const e = x.e;
+    const farbe = {on: "var(--on)", off: "var(--off)", dyskinesie: "var(--dys)"}[e.zustand] || "var(--linie)";
     return kopf + `<div class="tb-eintrag"><span><span class="punkt" style="background:${farbe}"></span>
       <b>${uhr(e.zeit)}</b> ${esc(j.zustaende[e.zustand] || "Notiz")}
       ${e.notiz ? `<div class="info">${esc(e.notiz)}</div>` : ""}</span>
@@ -631,6 +694,24 @@ async function ladeTagebuch() {
   el.querySelectorAll("button[data-loeschen]").forEach(b => b.onclick = async () => {
     if (!confirm("Eintrag löschen?")) return;
     await api("DELETE", `api/tagebuch/${b.dataset.loeschen}`); ladeTagebuch();
+  });
+  el.querySelectorAll("[data-schlaf-bearbeiten]").forEach(b => b.onclick = () => {
+    $(`schlafEdit-${b.dataset.schlafBearbeiten}`).hidden = false;
+  });
+  el.querySelectorAll("[data-schlaf-zu]").forEach(b => b.onclick = () => {
+    $(`schlafEdit-${b.dataset.schlafZu}`).hidden = true;
+  });
+  el.querySelectorAll("[data-schlaf-speichern]").forEach(b => b.onclick = async () => {
+    const box = $(`schlafEdit-${b.dataset.schlafSpeichern}`);
+    try {
+      await api("PUT", `api/schlaf/${b.dataset.schlafSpeichern}`,
+                {von: box.querySelector("[data-von]").value, bis: box.querySelector("[data-bis]").value});
+      ladeTagebuch();
+    } catch (e) { alert(e.message); }
+  });
+  el.querySelectorAll("[data-schlaf-loeschen]").forEach(b => b.onclick = async () => {
+    if (!confirm("Schlafphase löschen?")) return;
+    await api("DELETE", `api/schlaf/${b.dataset.schlafLoeschen}`); ladeTagebuch();
   });
 }
 

@@ -68,11 +68,20 @@ CREATE INDEX IF NOT EXISTS einnahmen_status ON einnahmen (status);
 CREATE TABLE IF NOT EXISTS tagebuch (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     zeit TEXT NOT NULL,
-    zustand TEXT NOT NULL,             -- on | off | dyskinesie | schlaf | notiz
+    zustand TEXT NOT NULL,             -- on | off | dyskinesie | notiz (Schlaf: Tabelle schlaf)
     notiz TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS tagebuch_zeit ON tagebuch (zeit);
+
+CREATE TABLE IF NOT EXISTS schlaf (     -- Schlafphasen: eingeschlafen → aufgewacht
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER,
+    von TEXT NOT NULL,
+    bis TEXT                           -- NULL = schläft noch
+);
+
+CREATE INDEX IF NOT EXISTS schlaf_person ON schlaf (person_id, von);
 
 CREATE TABLE IF NOT EXISTS termine (    -- einmalige spätere Mitteilungen
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,13 +107,12 @@ CREATE TABLE IF NOT EXISTS gesendet (   -- verhindert doppelte Mitteilungen
 """
 
 # Tabellen, die einer Person gehören (Spalte person_id, ab Version 1.4)
-PERSONEN_TABELLEN = ("medikamente", "einnahmen", "tagebuch", "termine")
+PERSONEN_TABELLEN = ("medikamente", "einnahmen", "tagebuch", "termine", "schlaf")
 
 ZUSTAENDE = {
     "on": "ON – gut beweglich",
     "off": "OFF – unbeweglich",
     "dyskinesie": "ON mit Überbewegungen",
-    "schlaf": "Schlaf",
 }
 
 
@@ -129,6 +137,24 @@ class Datenbank:
                 self._con.execute(f"ALTER TABLE {tabelle} ADD COLUMN person_id INTEGER")
         self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
         self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
+        self._schlaf_migrieren()
+
+    def _schlaf_migrieren(self):
+        """Bis 1.9 war „Schlaf“ ein Tagebuchzustand. Jetzt eigene Schlafphasen:
+        ein alter Eintrag wird zu einer Phase bis zum nächsten Tagebucheintrag
+        (höchstens 12 Stunden). Ohne Folgeeintrag ist das Ende unbekannt – dann
+        entfällt der Eintrag."""
+        alte = self._con.execute("SELECT * FROM tagebuch WHERE zustand = 'schlaf' "
+                                 "ORDER BY person_id, zeit").fetchall()
+        for e in alte:
+            naechster = self._con.execute(
+                "SELECT zeit FROM tagebuch WHERE person_id IS ? AND zeit > ? "
+                "AND replace(zeit, 'T', ' ') <= datetime(?, '+12 hours') ORDER BY zeit LIMIT 1",
+                (e["person_id"], e["zeit"], e["zeit"].replace("T", " "))).fetchone()
+            if naechster:
+                self._con.execute("INSERT INTO schlaf (person_id, von, bis) VALUES (?, ?, ?)",
+                                  (e["person_id"], e["zeit"], naechster["zeit"]))
+            self._con.execute("DELETE FROM tagebuch WHERE id = ?", (e["id"],))
 
     def ohne_person(self):
         """Gibt es Daten, die noch keiner Person gehören (alte Version)?"""
@@ -355,6 +381,26 @@ class Datenbank:
         return self.eine("SELECT * FROM tagebuch WHERE person_id = ? AND zustand != 'notiz' "
                          "ORDER BY zeit DESC LIMIT 1", pers)
 
+    # --- Schlaf -----------------------------------------------------------
+
+    def schlaf_offen(self, pers):
+        return self.eine("SELECT * FROM schlaf WHERE person_id = ? AND bis IS NULL "
+                         "ORDER BY von DESC LIMIT 1", pers)
+
+    def schlafphasen(self, pers, von, bis):
+        """Phasen, die den Zeitraum [von, bis) berühren (auch über Mitternacht)."""
+        return self.alle("SELECT * FROM schlaf WHERE person_id = ? AND von < ? "
+                         "AND (bis IS NULL OR bis > ?) ORDER BY von", pers, bis, von)
+
+    def schlaf_phase(self, pers, sid):
+        return self.eine("SELECT * FROM schlaf WHERE id = ? AND person_id = ?", sid, pers)
+
+    def schlaf_ueberschneidung(self, pers, von, bis, ohne_id=None):
+        """Gibt eine andere Phase zurück, die sich mit [von, bis] überschneidet."""
+        return self.eine("SELECT * FROM schlaf WHERE person_id = ? AND id IS NOT ? "
+                         "AND von < ? AND (bis IS NULL OR bis > ?) LIMIT 1",
+                         pers, ohne_id, bis or "9999", von)
+
     # --- Termine & Merker -------------------------------------------------
 
     def termin_anlegen(self, pers, zeit, art, titel, text):
@@ -384,7 +430,8 @@ class Datenbank:
     def person_zuruecksetzen(self, pers, alles, jetzt):
         anzahl = {
             "einnahmen": self.ausfuehren("DELETE FROM einnahmen WHERE person_id = ?", pers),
-            "tagebuch": self.ausfuehren("DELETE FROM tagebuch WHERE person_id = ?", pers),
+            "tagebuch": self.ausfuehren("DELETE FROM tagebuch WHERE person_id = ?", pers)
+                        + self.ausfuehren("DELETE FROM schlaf WHERE person_id = ?", pers),
         }
         self.ausfuehren("DELETE FROM termine WHERE person_id = ?", pers)
         self.ausfuehren("DELETE FROM gesendet WHERE schluessel LIKE ?", f"p{pers}_%")

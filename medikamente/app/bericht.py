@@ -53,10 +53,20 @@ def _dauer(minuten):
     return f"{h} h {m:02d} min" if h else f"{m} min"
 
 
-def tagebuch_abschnitte(eintraege, tag):
-    """Zeitabschnitte (start, ende, zustand) eines Tages aus den Einträgen."""
+def _schlaf_intervalle(schlaf, jetzt):
+    """Schlafphasen als (von, bis); eine noch offene Phase endet „jetzt“."""
+    return [(_dt(p["von"]), _dt(p["bis"]) if p["bis"] else jetzt) for p in schlaf]
+
+
+def tagebuch_abschnitte(eintraege, tag, schlaf=(), jetzt=None):
+    """Zeitabschnitte (start, ende, zustand) eines Tages aus den Einträgen und
+    Schlafphasen. Ein Beweglichkeits-Eintrag gilt bis zum nächsten Eintrag
+    (höchstens GUELTIG_STUNDEN) und endet, sobald eine Schlafphase beginnt."""
+    jetzt = jetzt or datetime.now()
     beginn = datetime.combine(tag, datetime.min.time())
     ende_tag = beginn + timedelta(days=1)
+    schlafzeiten = [(max(v, beginn), min(b, ende_tag))
+                    for v, b in _schlaf_intervalle(schlaf, jetzt) if v < ende_tag and b > beginn]
     punkte = [(_dt(e["zeit"]), e["zustand"]) for e in eintraege
               if e["zustand"] in ZUSTAENDE and _dt(e["zeit"]).date() == tag]
     abschnitte = []
@@ -64,9 +74,22 @@ def tagebuch_abschnitte(eintraege, tag):
         ende = min(zeit + timedelta(hours=GUELTIG_STUNDEN), ende_tag)
         if i + 1 < len(punkte):
             ende = min(ende, punkte[i + 1][0])
-        if ende > zeit:
-            abschnitte.append((zeit, ende, zustand))
-    return abschnitte
+        # Schlaf schneidet den Zustand ab
+        stuecke = [(zeit, ende)]
+        for sv, sb in schlafzeiten:
+            neu = []
+            for a, b in stuecke:
+                if sb <= a or sv >= b:
+                    neu.append((a, b))
+                    continue
+                if a < sv:
+                    neu.append((a, sv))
+                if sb < b:
+                    neu.append((sb, b))
+            stuecke = neu
+        abschnitte += [(a, b, zustand) for a, b in stuecke if b > a]
+    abschnitte += [(v, b, "schlaf") for v, b in schlafzeiten if b > v]
+    return sorted(abschnitte)
 
 
 class TagesZeile(Flowable):
@@ -163,7 +186,8 @@ def _legende(breite):
     return [t, Paragraph(
         "Schwarzes Dreieck = Einnahme laut Plan (Zeitpunkt der Bestätigung), blaues Dreieck = "
         "zusätzliche Einnahme, grauer Strich = geplanter Zeitpunkt, rotes Kreuz = ausgelassen/verpasst. "
-        f"Ein Tagebucheintrag gilt bis zum nächsten Eintrag, höchstens {GUELTIG_STUNDEN} Stunden.",
+        f"Ein Tagebucheintrag gilt bis zum nächsten Eintrag, höchstens {GUELTIG_STUNDEN} Stunden. "
+        "Schlaf reicht von „eingeschlafen“ bis „aufgewacht“.",
         KLEIN)]
 
 
@@ -181,6 +205,7 @@ def erstellen(db, pers, von, bis, name="", puenktlich_minuten=5, jetzt=None):
     von_t, bis_t = von.isoformat(), (bis + timedelta(days=1)).isoformat()
     einnahmen = db.einnahmen_zeitraum(pers, von_t, bis_t)
     tagebuch = db.tagebuch(pers, von_t, bis_t)
+    schlaf = db.schlafphasen(pers, von_t, bis_t)
     tage = [von + timedelta(days=i) for i in range((bis - von).days + 1)]
 
     teile.append(Paragraph("Medikamenten- und Beweglichkeitsprotokoll", H1))
@@ -244,9 +269,9 @@ def erstellen(db, pers, von, bis, name="", puenktlich_minuten=5, jetzt=None):
         ["Zusätzliche Einnahmen", str(len(zusaetzlich))],
     ]
     # Anteile der Beweglichkeit aus dem Tagebuch
-    summen = {k: 0 for k in ZUSTAENDE}
+    summen = {k: 0 for k in list(ZUSTAENDE) + ["schlaf"]}
     for tag in tage:
-        for start, ende, zustand in tagebuch_abschnitte(tagebuch, tag):
+        for start, ende, zustand in tagebuch_abschnitte(tagebuch, tag, schlaf, jetzt):
             summen[zustand] += _min(ende - start)
     wach = summen["on"] + summen["off"] + summen["dyskinesie"]
     if wach:
@@ -254,6 +279,9 @@ def erstellen(db, pers, von, bis, name="", puenktlich_minuten=5, jetzt=None):
         for k in ("on", "dyskinesie", "off"):
             werte.append([f"   {ZUSTAENDE[k]}",
                           f"{_dauer(summen[k])} ({round(100 * summen[k] / wach)} %)"])
+    if summen["schlaf"]:
+        werte.append(["Schlaf (erfasst)", f"{_dauer(summen['schlaf'])} in {len(schlaf)} "
+                                          f"Schlafphase{'n' if len(schlaf) != 1 else ''}"])
     t = Table(werte, colWidths=[70 * mm, breite - 70 * mm])
     t.setStyle(TableStyle([("FONTSIZE", (0, 0), (-1, -1), 9),
                            ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#e0e0e0")),
@@ -269,7 +297,7 @@ def erstellen(db, pers, von, bis, name="", puenktlich_minuten=5, jetzt=None):
     for tag in tage:
         tag_t = tag.isoformat()
         e_tag = [e for e in einnahmen if (e["geplant"] or e["zeitpunkt"] or "").startswith(tag_t)]
-        teile.append(TagesZeile(tag, tagebuch_abschnitte(tagebuch, tag), e_tag, breite))
+        teile.append(TagesZeile(tag, tagebuch_abschnitte(tagebuch, tag, schlaf, jetzt), e_tag, breite))
 
     # --- Einzelaufstellung ------------------------------------------------
     teile.append(Paragraph("Einzelaufstellung der Einnahmen", H2))

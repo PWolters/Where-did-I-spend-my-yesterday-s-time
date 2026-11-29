@@ -38,7 +38,7 @@ def optionen_laden():
 #   input: {"aktion": "spaeter", "person": "Peter"}
 #   input: {"aktion": "ausgelassen", "person": "Peter", "geplant": "2026-11-28T08:00"}
 #   input: {"aktion": "tagebuch", "person": "Peter", "zustand": "off", "notiz": "Treppe schwer"}
-#          zustand: on | off | dyskinesie | schlaf
+#          zustand: on | off | dyskinesie | eingeschlafen | aufgewacht
 # --------------------------------------------------------------------------
 
 async def befehl_ausfuehren(d, befehl):
