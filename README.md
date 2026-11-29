@@ -2,6 +2,8 @@
 
 Eigene Add-ons für Home Assistant. · *My own add-ons for Home Assistant – English summary below.*
 
+[![Buy me a beer](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20beer&emoji=%F0%9F%8D%BA&slug=don_pedrito&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/don_pedrito)
+
 | Add-on | Beschreibung |
 |---|---|
 | [Medikamente](medikamente/) | Medikamentenpläne für mehrere Personen mit eskalierenden Erinnerungen (Push, kritisch, Durchsage, Anruf, WhatsApp, Kontakte), Vorrat mit Packungs-Scan, On/Off-Tagebuch, Medikationsplan und Arztbericht – anzeigen, drucken, mailen |
@@ -39,3 +41,9 @@ Settings → Add-ons → Add-on Store → ⋮ → Repositories → add `https://
 Some features are specific to Germany (PZN, securPharm codes, links to German package-leaflet search).
 
 **Note:** The medication add-on is a reminder aid, not a medical device. Dosage and timing follow your doctor's plan.
+
+---
+
+Gefällt dir ein Add-on? Über ein Bier freue ich mich. · *Like an add-on? A beer is always welcome.*
+
+[![Buy me a beer](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20beer&emoji=%F0%9F%8D%BA&slug=don_pedrito&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/don_pedrito)

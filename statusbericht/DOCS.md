@@ -131,3 +131,7 @@ actions:
       title: Statusbericht fehlgeschlagen
       message: "{{ trigger.event.data.fehler | join(', ') }}"
 ```
+
+---
+
+Gefällt dir das Add-on? Über ein Bier freue ich mich: [![Buy me a beer](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20beer&emoji=%F0%9F%8D%BA&slug=don_pedrito&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/don_pedrito)
