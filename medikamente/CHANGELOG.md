@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.2
+- Medikationsplan: Uhrzeiten im Kopf ohne „Uhr“ und zentriert, Stärke rechtsbündig
+
 ## 1.5.1
 - „Pünktlich“ im Bericht heißt jetzt standardmäßig höchstens 5 Minuten vor oder nach der geplanten Zeit (vorher 15)
 

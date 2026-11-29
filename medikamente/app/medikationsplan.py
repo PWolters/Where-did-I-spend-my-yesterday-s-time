@@ -26,6 +26,7 @@ TEXT = ParagraphStyle("t", parent=_styles["Normal"], fontSize=11, leading=14)
 KLEIN = ParagraphStyle("k", parent=TEXT, fontSize=9, leading=11, textColor=colors.HexColor("#555555"))
 ZELLE = ParagraphStyle("z", parent=TEXT, fontSize=11, leading=13)
 MENGE = ParagraphStyle("m", parent=TEXT, fontSize=14, leading=16, alignment=1)
+RECHTS = ParagraphStyle("r", parent=ZELLE, alignment=2)
 
 
 def _tage_text(tage):
@@ -78,7 +79,7 @@ def erstellen(db, pers, name="", jetzt=None):
         # Bei sehr vielen Einnahmezeiten werden die Spalten schmaler
         zeit_breite = max(16 * mm, min(24 * mm, (breite - 150 * mm) / max(len(zeiten), 1)))
         hinweis_breite = breite - 64 * mm - 28 * mm - zeit_breite * len(zeiten)
-        kopf = ["Medikament", "Stärke"] + [f"{z} Uhr" for z in zeiten] + ["Hinweise"]
+        kopf = ["Medikament", "Stärke"] + list(zeiten) + ["Hinweise"]
         daten = [kopf]
         for z in zeilen:
             m = z["medikament"]
@@ -99,7 +100,7 @@ def erstellen(db, pers, name="", jetzt=None):
                               Paragraph('<font color="#bbbbbb">–</font>', MENGE))
             daten.append([Paragraph(f"<b>{m['name']}</b><br/>"
                                     f"<font size=9 color='#555555'>{m['einheit']}</font>", ZELLE),
-                          Paragraph(m["staerke"] or "", ZELLE)] + zellen +
+                          Paragraph(m["staerke"] or "", RECHTS)] + zellen +
                          [Paragraph("<br/>".join(hinweise), ZELLE)])
         t = Table(daten, colWidths=[64 * mm, 28 * mm] + [zeit_breite] * len(zeiten) +
                   [max(hinweis_breite, 40 * mm)], repeatRows=1)
@@ -107,7 +108,8 @@ def erstellen(db, pers, name="", jetzt=None):
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, 0), 10),
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3f2fd")),
-            ("ALIGN", (2, 0), (1 + len(zeiten), 0), "CENTER"),
+            ("ALIGN", (1, 0), (1, 0), "RIGHT"),                 # „Stärke“
+            ("ALIGN", (2, 0), (1 + len(zeiten), 0), "CENTER"),  # Uhrzeiten
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#b0bec5")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
             ("TOPPADDING", (0, 0), (-1, -1), 5),
