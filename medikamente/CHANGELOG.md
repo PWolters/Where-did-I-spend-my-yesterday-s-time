@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+- PZN in die Zwischenablage kopieren – nach dem Scan und bei jedem Medikament
+- „Beipackzettel suchen“ öffnet die Beipackzettel-Suche der Apotheken Umschau und legt die PZN vorher in die Zwischenablage (statt der bisherigen Websuche)
+
 ## 1.6.0
 - Neu: **Packung scannen** im Reiter Vorrat – Strichcode mit „PZN“ oder den quadratischen securPharm-Code fotografieren. Erkannt werden PZN, Verfallsdatum und Charge
 - Unbekannte PZN: als neues Medikament anlegen oder einem vorhandenen zuordnen (z. B. anderer Hersteller), Packungsgröße wird gemerkt

@@ -62,8 +62,10 @@ quadratischen Code liest die App zusätzlich Verfallsdatum und Charge.
   gemerkt.
 
 Einen frei zugänglichen Dienst, der zu einer PZN den Namen liefert, gibt es
-nicht; deshalb wird der Name einmal von Hand eingetragen. „Im Web
-nachschlagen“ hilft dabei. Der Code wird im Browser gelesen (zxing-wasm, im
+nicht; deshalb wird der Name einmal von Hand eingetragen. **📋 PZN kopieren**
+legt die PZN in die Zwischenablage; **📄 Beipackzettel suchen** macht das
+ebenfalls und öffnet die Beipackzettel-Suche der Apotheken Umschau, wo sie
+nur noch eingefügt werden muss. Der Code wird im Browser gelesen (zxing-wasm, im
 Add-on enthalten), das Foto verlässt das Gerät nicht.
 
 ## Erinnerung und Eskalation

@@ -93,6 +93,9 @@
   #pdfSeiten { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px; }
   #pdfSeiten img { display: block; width: 100%; max-width: 900px; margin: 0 auto 10px;
                    background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  a.knopf-link { display: flex; align-items: center; justify-content: center; min-height: 36px;
+                padding: 6px 10px; font-size: 14px; border: 1px solid var(--linie); border-radius: 10px;
+                color: var(--text); text-decoration: none; background: var(--karte); }
   .punkt { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 6px; }
 </style>
 </head>
@@ -621,7 +624,8 @@ async function ladeMedikamente() {
         ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
       <div class="info">${vorrat}</div>
       ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min) ? `<div class="info">Einnahme ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min)}</div>` : ""}
-      ${(m.pzn || []).length ? `<div class="info">PZN ${m.pzn.map(z => esc(z.pzn) + (z.packung ? ` (${zahl(z.packung)} St.)` : "")).join(", ")}</div>` : ""}
+      ${(m.pzn || []).map(z => `<div class="info" style="display:flex;align-items:center;gap:8px;margin-top:4px">PZN ${esc(z.pzn)}${z.packung ? ` (${zahl(z.packung)} St.)` : ""}
+        <button class="klein" data-kopieren="${esc(z.pzn)}" style="min-height:30px;padding:2px 8px">📋 kopieren</button></div>`).join("")}
       <div class="reihe" style="margin-top:8px">
         ${m.packung && m.vorrat !== null ? `<button class="klein" data-packung="${m.id}">+1 Packung (${zahl(m.packung)})</button>` : ""}
         ${m.vorrat !== null ? `<button class="klein" data-vorrat="${m.id}">Vorrat zählen</button>` : ""}
@@ -745,6 +749,35 @@ $("scanDatei").onchange = async () => {
     scanZeigen(ergebnis);
   } catch (e) { melden("scanMeldung", e.message, true); }
 };
+// PZN in die Zwischenablage – mit Ersatzweg, falls die Seite (im HA-Rahmen)
+// die moderne Zwischenablage nicht benutzen darf.
+async function kopieren(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch (e) {
+    const t = document.createElement("textarea");
+    t.value = text; t.setAttribute("readonly", ""); t.style.position = "fixed"; t.style.opacity = "0";
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e2) {}
+    t.remove();
+    return ok;
+  }
+}
+function pznKnoepfe(pzn) {
+  return `<div class="reihe" style="margin-top:8px">
+    <button class="klein" data-kopieren="${esc(pzn)}">📋 PZN kopieren</button>
+    <a class="knopf-link" href="https://www.apotheken-umschau.de/medikamente/beipackzettel/" target="_blank"
+       rel="noopener" data-kopieren="${esc(pzn)}" data-still="1">📄 Beipackzettel suchen</a></div>`;
+}
+document.addEventListener("click", async (ev) => {
+  const el = ev.target.closest("[data-kopieren]");
+  if (!el) return;
+  const ok = await kopieren(el.dataset.kopieren);
+  if (el.dataset.still) return;          // Link öffnet die Suche; PZN liegt schon in der Zwischenablage
+  const alt = el.textContent;
+  el.textContent = ok ? "✓ kopiert" : "Kopieren nicht möglich";
+  setTimeout(() => { el.textContent = alt; }, 1800);
+});
 function scanZeigen(r) {
   const extra = [r.verfall ? `verwendbar bis ${esc(r.verfall)}` : "", r.charge ? `Charge ${esc(r.charge)}` : ""].filter(Boolean).join(" · ");
   const el = $("scanErgebnis");
@@ -753,6 +786,7 @@ function scanZeigen(r) {
     el.innerHTML = `<div class="gruppe" style="border-top:1px solid var(--linie);margin-top:12px;padding-top:12px">
       <div class="zeit" style="font-size:19px">✅ ${esc(m.name)} ${esc(m.staerke)}</div>
       <div class="info">PZN ${esc(r.pzn)}${extra ? " · " + extra : ""}${m.aktiv ? "" : " · <b>inaktiv</b>"}</div>
+      ${pznKnoepfe(r.pzn)}
       <label class="feld" style="margin-top:10px">Stück in dieser Packung
         <input type="text" id="scanStueck" inputmode="decimal" value="${m.packung ? zahl(m.packung).replace("½", ".5") : ""}" placeholder="z. B. 100"></label>
       <button class="ok gross" id="scanEinbuchen">Zum Vorrat hinzufügen</button></div>`;
@@ -767,8 +801,8 @@ function scanZeigen(r) {
   const vorhandene = medDaten.filter(x => x.aktiv);
   el.innerHTML = `<div class="gruppe" style="border-top:1px solid var(--linie);margin-top:12px;padding-top:12px">
     <div class="zeit" style="font-size:19px">PZN ${esc(r.pzn)}</div>
-    <div class="info">${extra ? extra + " · " : ""}noch keinem Medikament zugeordnet ·
-      <a href="https://www.google.com/search?q=PZN+${encodeURIComponent(r.pzn)}" target="_blank" rel="noopener">im Web nachschlagen</a></div>
+    <div class="info">${extra ? extra + " · " : ""}noch keinem Medikament zugeordnet</div>
+    ${pznKnoepfe(r.pzn)}
     <button class="primaer gross" id="scanNeu">Als neues Medikament anlegen</button>
     ${vorhandene.length ? `<div class="info" style="margin-top:14px">… oder einem vorhandenen zuordnen, z. B. bei einem anderen Hersteller:</div>
     <label class="feld" style="margin-top:6px">Medikament <select id="scanMed">${vorhandene.map(x =>
