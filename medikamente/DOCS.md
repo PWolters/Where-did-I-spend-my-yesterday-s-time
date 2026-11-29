@@ -49,9 +49,11 @@ in der Companion-App auf dem iPhone erreichbar. Die Knöpfe sind bewusst groß.
 
 ## Packung scannen
 
-Im Reiter **Vorrat** öffnet **📷 Packung scannen** die Kamera. Fotografiert
-wird entweder der Strichcode mit „PZN“ oder der quadratische Code
-(DataMatrix, securPharm) – möglichst nah, gerade und ohne Spiegelung. Aus dem
+Im Reiter **Vorrat** öffnet **📷 Packung scannen** die Kamera. Den Strichcode
+mit „PZN“ oder den quadratischen Code (DataMatrix, securPharm) in den Rahmen
+halten – sobald er erkannt ist, schließt sich die Kamera von selbst. Steht die
+Live-Kamera nicht zur Verfügung, geht es über **Foto aufnehmen** (möglichst
+nah, gerade und ohne Spiegelung). Aus dem
 quadratischen Code liest die App zusätzlich Verfallsdatum und Charge.
 
 - **Bekannte Packung:** Die App zeigt das Medikament; ein Tipp bucht die

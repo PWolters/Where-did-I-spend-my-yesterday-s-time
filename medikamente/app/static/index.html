@@ -96,6 +96,16 @@
   a.knopf-link { display: flex; align-items: center; justify-content: center; min-height: 36px;
                 padding: 6px 10px; font-size: 14px; border: 1px solid var(--linie); border-radius: 10px;
                 color: var(--text); text-decoration: none; background: var(--karte); }
+  #kamera { position: fixed; inset: 0; z-index: 60; background: #000; display: flex; flex-direction: column; }
+  #kamera .bild { position: relative; flex: 1; overflow: hidden; }
+  #kamera video { width: 100%; height: 100%; object-fit: cover; }
+  #kamera .rahmen { position: absolute; left: 10%; right: 10%; top: 30%; bottom: 30%;
+                    border: 3px solid rgba(255,255,255,.85); border-radius: 14px;
+                    box-shadow: 0 0 0 9999px rgba(0,0,0,.35); }
+  #kamera .rahmen.treffer { border-color: #43a047; }
+  #kamera .status { color: #fff; text-align: center; padding: 12px; font-size: 17px; min-height: 1.4em; }
+  #kamera .leiste { display: flex; gap: 10px; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
+  #kamera .leiste button { flex: 1; min-height: 56px; font-size: 17px; }
   .punkt { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 6px; }
 </style>
 </head>
@@ -166,7 +176,7 @@
   <section data-seite="medikamente" hidden>
     <div class="karte">
       <h2>Packung scannen</h2>
-      <div class="info">Fotografiere den Strichcode mit „PZN“ oder den quadratischen Code auf der Packung – so nah, dass er das Bild gut ausfüllt.</div>
+      <div class="info">Halte den Strichcode mit „PZN“ oder den quadratischen Code auf der Packung in den Rahmen – die Kamera erkennt ihn von selbst.</div>
       <input type="file" id="scanDatei" accept="image/*" capture="environment" hidden>
       <button class="primaer gross" id="scanKnopf">📷 Packung scannen</button>
       <div class="meldung" id="scanMeldung"></div>
@@ -419,6 +429,18 @@
   </section>
 </main>
 
+<div id="kamera" hidden>
+  <div class="bild">
+    <video id="kameraVideo" playsinline muted autoplay></video>
+    <div class="rahmen" id="kameraRahmen"></div>
+  </div>
+  <div class="status" id="kameraStatus">Code in den Rahmen halten …</div>
+  <div class="leiste">
+    <button id="kameraFoto">📷 Foto aufnehmen</button>
+    <button class="primaer" id="kameraZu">Abbrechen</button>
+  </div>
+</div>
+
 <div id="pdfAnsicht" hidden>
   <div class="leiste">
     <button id="pdfTeilen">Teilen</button>
@@ -488,6 +510,7 @@ function melden(id, text, fehler) {
 
 // ---------------- Navigation ----------------
 document.querySelectorAll("nav button").forEach(b => b.onclick = () => zeige(b.dataset.tab));
+document.addEventListener("visibilitychange", () => { if (document.hidden && kameraAktiv) kameraStoppen(); });
 function zeige(tab) {
   document.querySelectorAll("nav button").forEach(b => b.classList.toggle("aktiv", b.dataset.tab === tab));
   document.querySelectorAll("section[data-seite]").forEach(s => s.hidden = s.dataset.seite !== tab);
@@ -729,7 +752,82 @@ async function codesLesen(datei) {
   const rang = (t) => t.format === "DataMatrix" ? 0 : (t.format === "PZN" || t.format.startsWith("Code39")) ? 1 : 2;
   return treffer.filter(t => t.isValid !== false && t.text).sort((a, b) => rang(a) - rang(b));
 }
-$("scanKnopf").onclick = () => { zxingLaden().catch(() => {}); $("scanDatei").click(); };
+// Gelesene Codes nacheinander vom Server auswerten lassen; erster mit PZN gewinnt.
+async function codesAuswerten(codes, schonGeprueft) {
+  let letzterFehler = null;
+  for (const c of codes) {
+    if (schonGeprueft && schonGeprueft.has(c.text)) continue;
+    try { return await api("POST", "api/scan", {text: c.text}); }
+    catch (e) { letzterFehler = e; if (schonGeprueft) schonGeprueft.add(c.text); }
+  }
+  if (letzterFehler) throw letzterFehler;
+  return null;
+}
+
+// --- Live-Scan: Kamera läuft, jedes Bild wird geprüft, bei Treffer automatisch fertig
+let kameraStrom = null, kameraAktiv = false;
+function kameraStoppen() {
+  kameraAktiv = false;
+  if (kameraStrom) kameraStrom.getTracks().forEach(t => t.stop());
+  kameraStrom = null;
+  $("kameraVideo").srcObject = null;
+  $("kamera").hidden = true;
+  $("kameraRahmen").classList.remove("treffer");
+}
+async function liveScan() {
+  $("scanErgebnis").innerHTML = ""; $("scanMeldung").textContent = "";
+  $("kamera").hidden = false;
+  $("kameraStatus").textContent = "Kamera wird gestartet …";
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("nicht verfügbar");
+    const [Z, strom] = await Promise.all([zxingLaden(), navigator.mediaDevices.getUserMedia({
+      audio: false, video: {facingMode: {ideal: "environment"}, width: {ideal: 1920}, height: {ideal: 1080}}})]);
+    kameraStrom = strom;
+    const video = $("kameraVideo");
+    video.srcObject = strom;
+    await video.play();
+    kameraAktiv = true;
+    $("kameraStatus").textContent = "Code in den Rahmen halten …";
+    const leinwand = document.createElement("canvas");
+    const ctx = leinwand.getContext("2d", {willReadFrequently: true});
+    const geprueft = new Set();
+    while (kameraAktiv) {
+      if (video.readyState >= 2 && video.videoWidth) {
+        const faktor = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+        leinwand.width = Math.round(video.videoWidth * faktor);
+        leinwand.height = Math.round(video.videoHeight * faktor);
+        ctx.drawImage(video, 0, 0, leinwand.width, leinwand.height);
+        const codes = (await Z.readBarcodes(ctx.getImageData(0, 0, leinwand.width, leinwand.height),
+          {tryHarder: true, formats: SCAN_FORMATE, maxNumberOfSymbols: 2, textMode: "Plain"}))
+          .filter(t => t.isValid !== false && t.text);
+        if (codes.length && kameraAktiv) {
+          try {
+            const ergebnis = await codesAuswerten(codes, geprueft);
+            if (ergebnis && kameraAktiv) {
+              $("kameraRahmen").classList.add("treffer");
+              if (navigator.vibrate) navigator.vibrate(80);
+              await new Promise(r => setTimeout(r, 250));
+              kameraStoppen();
+              scanZeigen(ergebnis);
+              return;
+            }
+          } catch (e) { $("kameraStatus").textContent = e.message; }
+        }
+      }
+      await new Promise(r => setTimeout(r, 120));
+    }
+  } catch (e) {
+    // Kamera im Browser nicht erlaubt/verfügbar – dann per Foto
+    kameraAktiv = false;
+    if (kameraStrom) kameraStrom.getTracks().forEach(t => t.stop());
+    $("kameraStatus").textContent = "Live-Kamera hier nicht verfügbar – bitte „Foto aufnehmen“ tippen.";
+  }
+}
+$("scanKnopf").onclick = () => liveScan();
+$("kameraZu").onclick = () => kameraStoppen();
+$("kameraFoto").onclick = () => { kameraStoppen(); zxingLaden().catch(() => {}); $("scanDatei").click(); };
+
+// --- Foto-Scan (Ersatzweg)
 $("scanDatei").onchange = async () => {
   const datei = $("scanDatei").files[0];
   $("scanDatei").value = "";
@@ -739,12 +837,7 @@ $("scanDatei").onchange = async () => {
   try {
     const codes = await codesLesen(datei);
     if (!codes.length) throw new Error("Kein Code erkannt – bitte näher heran, gerade und ohne Spiegelung noch einmal fotografieren");
-    let ergebnis = null, letzterFehler = null;
-    for (const c of codes) {
-      try { ergebnis = await api("POST", "api/scan", {text: c.text}); break; }
-      catch (e) { letzterFehler = e; }
-    }
-    if (!ergebnis) throw letzterFehler;
+    const ergebnis = await codesAuswerten(codes);
     $("scanMeldung").textContent = "";
     scanZeigen(ergebnis);
   } catch (e) { melden("scanMeldung", e.message, true); }

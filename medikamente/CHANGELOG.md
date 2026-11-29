@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+- Packung scannen mit Live-Kamera: Code in den Rahmen halten, die App erkennt ihn automatisch – kein Auslösen nötig
+- Ist die Live-Kamera nicht verfügbar, geht es wie bisher per „Foto aufnehmen“
+
 ## 1.6.1
 - PZN in die Zwischenablage kopieren – nach dem Scan und bei jedem Medikament
 - „Beipackzettel suchen“ öffnet die Beipackzettel-Suche der Apotheken Umschau und legt die PZN vorher in die Zwischenablage (statt der bisherigen Websuche)
