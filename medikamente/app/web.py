@@ -8,6 +8,7 @@ die Daten seines eigenen Profils.
 
 import asyncio
 import glob
+import io
 import ipaddress
 import json
 import logging
@@ -151,6 +152,20 @@ def _tag(wert, name):
         raise ValueError(f"{name}: ungültiges Datum")
 
 
+def foto_aufbereiten(daten, kante=900):
+    """Handyfoto → richtig gedreht, verkleinert, als JPEG (ohne EXIF/Standortdaten)."""
+    from PIL import Image, ImageOps
+    try:
+        bild = Image.open(io.BytesIO(daten))
+        bild = ImageOps.exif_transpose(bild).convert("RGB")
+    except Exception as e:
+        raise ValueError(f"Foto konnte nicht gelesen werden: {e}") from e
+    bild.thumbnail((kante, kante), Image.LANCZOS)
+    aus = io.BytesIO()
+    bild.save(aus, "JPEG", quality=85, optimize=True)
+    return aus.getvalue()
+
+
 def app_erstellen(d):
     routes = web.RouteTableDef()
 
@@ -227,9 +242,14 @@ def app_erstellen(d):
         jetzt = d.jetzt()
         tag = jetzt.date().isoformat()
         geplant, zeilen = d.naechste(pers, jetzt)
+        fotos = {m["id"]: m["foto"] for m in d.db.medikamente(pers) if m["foto"]}
+        gruppen = d.heute(pers)
+        for g in gruppen:
+            for e in g["einnahmen"]:
+                e["foto"] = fotos.get(e["medikament_id"])
         return web.json_response({
             "jetzt": d.text(jetzt),
-            "gruppen": d.heute(pers),
+            "gruppen": gruppen,
             "essen": d.essen_heute(pers, jetzt),
             "naechste": {"geplant": geplant,
                          "medikamente": d._medikamentliste(zeilen) if zeilen else []},
@@ -333,7 +353,7 @@ def app_erstellen(d):
         aktive = {v["id"]: v for v in d.vorrat_uebersicht(pers)}
         pzn = d.db.pzn_je_medikament(pers)
         liste = [{**aktive.get(m["id"], {**m, "pro_tag": 0, "reichweite": None, "leer_am": None}),
-                  "pzn": pzn.get(m["id"], [])}
+                  "pzn": pzn.get(m["id"], []), "foto": m["foto"]}
                  for m in d.db.medikamente(pers)]
         return web.json_response({"medikamente": liste,
                                   "warnung_tage": d.konfig(pers)["vorrat_warnung_tage"]})
@@ -370,6 +390,40 @@ def app_erstellen(d):
     async def medikament_loeschen(request):
         ergebnis = d.db.medikament_loeschen(person(request), int(request.match_info["mid"]))
         return web.json_response({"ok": True, "ergebnis": ergebnis})
+
+    # --- Foto der Tablette / Kapsel --------------------------------------
+
+    @routes.put("/api/medikamente/{mid}/foto")
+    async def foto_hochladen(request):
+        pers = person(request)
+        mid = int(request.match_info["mid"])
+        if not d.db.medikament(mid, pers):
+            raise web.HTTPNotFound()
+        daten = await request.read()
+        if not daten:
+            raise ValueError("Kein Foto erhalten")
+        jpeg = await asyncio.get_running_loop().run_in_executor(None, foto_aufbereiten, daten)
+        version = d.jetzt().strftime("%Y%m%d%H%M%S")
+        d.db.foto_speichern(pers, mid, jpeg, version)
+        return web.json_response({"ok": True, "foto": version})
+
+    @routes.delete("/api/medikamente/{mid}/foto")
+    async def foto_entfernen(request):
+        pers = person(request)
+        mid = int(request.match_info["mid"])
+        if not d.db.medikament(mid, pers):
+            raise web.HTTPNotFound()
+        d.db.foto_loeschen(mid)
+        return web.json_response({"ok": True})
+
+    @routes.get("/foto/{mid}.jpg")
+    async def foto_anzeigen(request):
+        pers = person(request)
+        mid = int(request.match_info["mid"])
+        m = d.db.medikament(mid, pers)
+        if not m or not m["foto"] or not os.path.exists(d.db.foto_pfad(mid)):
+            raise web.HTTPNotFound()
+        return web.FileResponse(d.db.foto_pfad(mid), headers={"Cache-Control": "private, max-age=31536000"})
 
     @routes.post("/api/medikamente/{mid}/vorrat")
     async def vorrat(request):

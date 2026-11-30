@@ -13,8 +13,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import (Flowable, KeepTogether, Paragraph, SimpleDocTemplate, Spacer,
-                                Table, TableStyle)
+from reportlab.platypus import (Flowable, Image, KeepTogether, Paragraph, SimpleDocTemplate,
+                                Spacer, Table, TableStyle)
 
 from dienst import einheit_plural, mahlzeit_text, zahl
 
@@ -248,6 +248,33 @@ def zeitachse(db, pers, breite, nummern):
     return [KeepTogether(teile)]
 
 
+def pille(db, m, kante=12 * mm):
+    """Foto der Tablette als quadratisches Vorschaubild – oder None."""
+    if not m.get("foto"):
+        return None
+    try:
+        from PIL import Image as PILImage, ImageOps
+        bild = ImageOps.fit(PILImage.open(db.foto_pfad(m["id"])).convert("RGB"), (240, 240))
+        puffer = io.BytesIO()
+        bild.save(puffer, "JPEG", quality=85)
+        puffer.seek(0)
+        return Image(puffer, width=kante, height=kante)
+    except Exception:   # Foto fehlt oder ist kaputt – Plan trotzdem erstellen
+        return None
+
+
+def _name_zelle(db, m):
+    text = Paragraph(f"<b>{m['name']}</b><br/><font size=9 color='#555555'>{m['einheit']}</font>", ZELLE)
+    bild = pille(db, m)
+    if not bild:
+        return text
+    t = Table([[bild, text]], colWidths=[14 * mm, None])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                           ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+    return t
+
+
 def zeilen_und_zeiten(db, pers):
     """Zeilen (je Medikament und Wochentag-Muster) und die sortierten Einnahmezeiten."""
     plan = db.plan(pers)
@@ -307,8 +334,7 @@ def erstellen(db, pers, name="", jetzt=None):
                 menge = z["mengen"].get(zeit)
                 zellen.append(Paragraph(zahl(menge), MENGE) if menge else
                               Paragraph('<font color="#bbbbbb">–</font>', MENGE))
-            daten.append([Nummer(nr), Paragraph(f"<b>{m['name']}</b><br/>"
-                                    f"<font size=9 color='#555555'>{m['einheit']}</font>", ZELLE),
+            daten.append([Nummer(nr), _name_zelle(db, m),
                           Paragraph(m["staerke"] or "", RECHTS)] + zellen +
                          [Paragraph("<br/>".join(hinweise), ZELLE)])
         t = Table(daten, colWidths=[9 * mm, 58 * mm, 28 * mm] + [zeit_breite] * len(zeiten) +

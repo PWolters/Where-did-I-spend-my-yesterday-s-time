@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.16.0
+- Foto der Tablette / Kapsel in den Stammdaten – angezeigt bei „Jetzt einnehmen“, in der Tagesliste, im Vorrat (antippen = groß) und im Medikationsplan-PDF
+
 ## 1.15.0
 - Heute: Karte **Essen** mit Zeitachse – Essenspausen nach den tatsächlichen Einnahmezeiten (später genommen → Pause verschiebt sich)
 - Neuer Sensor `sensor.medikamente_<person>_essen`

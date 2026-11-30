@@ -121,6 +121,14 @@
   .eb .jetzt { position: absolute; top: -9px; bottom: -9px; width: 0; border-left: 2px solid #000; }
   .eb .jetzt::after { content: "jetzt"; position: absolute; top: -18px; left: -14px; font-size: 11px; font-weight: 600; }
   .eb .std { position: absolute; top: 38px; font-size: 11px; color: var(--leise); transform: translateX(-50%); }
+  .pille { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex: none;
+           background: #eee; border: 1px solid var(--rand, #ddd); cursor: zoom-in; vertical-align: middle; }
+  .pille.gross { width: 64px; height: 64px; }
+  #fotoVorschau { width: 120px; height: 120px; border-radius: 14px; object-fit: cover; border: 1px solid #ddd; }
+  #fotoGross { position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 50; display: flex;
+               align-items: center; justify-content: center; padding: 16px; }
+  #fotoGross img { max-width: 100%; max-height: 80vh; border-radius: 12px; }
+  #fotoGross .unter { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: #fff; font-size: 18px; }
 </style>
 </head>
 <body>
@@ -247,6 +255,16 @@
       </div>
       <div class="info" id="mMahlzeitText" style="margin:-4px 0 10px"></div>
       <label class="feld">Hinweis <input type="text" id="mHinweis" placeholder="z. B. mit einem Glas Wasser"></label>
+      <div class="feld" style="margin-bottom:4px">Foto der Tablette / Kapsel</div>
+      <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
+        <img id="fotoVorschau" alt="" hidden>
+        <div style="display:flex;flex-direction:column;gap:8px;flex:1">
+          <button class="klein" id="fotoAufnehmen">📷 Foto aufnehmen</button>
+          <button class="klein gefahr" id="fotoWeg" hidden>Foto entfernen</button>
+        </div>
+      </div>
+      <input type="file" id="fotoDatei" accept="image/*" capture="environment" hidden>
+      <div class="info" style="margin:-6px 0 10px">Tipp: Tablette auf ein helles Blatt legen und von oben fotografieren, nah heran.</div>
       <div class="reihe">
         <button class="primaer" id="mSpeichern">Speichern</button>
         <button id="mAbbrechen" hidden>Abbrechen</button>
@@ -590,7 +608,7 @@ async function ladeHeute() {
   if (faellig.length) {
     fk.innerHTML = einrichten + `<div class="karte faellig"><h2>Jetzt einnehmen</h2>` +
       faellig.map(g => `<div class="zeit">${uhr(g.geplant)} Uhr</div>
-        <ul class="medliste">${g.einnahmen.map(e => `<li>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}</li>`).join("")}</ul>
+        <ul class="medliste">${g.einnahmen.map(e => `<li style="display:flex;align-items:center;gap:10px">${pilleBild(e.medikament_id, e.foto, e.name, true)}<span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}</span></li>`).join("")}</ul>
         ${g.mahlzeit ? `<div class="hinweis">${esc(g.mahlzeit)}</div>` : ""}
         ${(g.hinweise || []).map(h => `<div class="hinweis">${esc(h)}</div>`).join("")}`).join("<br>") +
       `<button class="ok gross" id="alleGenommen">✅ Genommen</button>
@@ -625,8 +643,8 @@ async function ladeHeute() {
         <div class="kopf"><span class="zeit">${g.geplant ? uhr(g.geplant) : uhr(g.zeit)}</span>
           <span class="abzeichen s-${g.status}">${g.geplant ? STATUS[g.status] : "zusätzlich"}</span></div>
         ${g.einnahmen.map(e => `<div class="einnahme">
-          <span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}
-            ${e.status === "genommen" && e.zeitpunkt && e.geplant ? `<span class="info"> · ${uhr(e.zeitpunkt)}</span>` : ""}</span>
+          <span style="display:flex;align-items:center;gap:8px">${pilleBild(e.medikament_id, e.foto, e.name)}<span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}
+            ${e.status === "genommen" && e.zeitpunkt && e.geplant ? `<span class="info"> · ${uhr(e.zeitpunkt)}</span>` : ""}</span></span>
           ${e.geplant ? `<span class="aktionen">${e.status === "offen"
               ? `<button class="klein ok-knopf" data-id="${e.id}" data-status="genommen">✅</button>
                  <button class="klein aus-knopf" data-id="${e.id}" data-status="ausgelassen">Auslassen</button>`
@@ -813,7 +831,7 @@ async function ladeMedikamente() {
       : `Vorrat: <b>${zahl(m.vorrat)}</b> ${esc(plural(m.einheit, m.vorrat))}` +
         (m.reichweite !== null ? ` · <span class="${knapp ? "knapp" : ""}">reicht ≈ ${Math.floor(m.reichweite)} Tage</span>` : "");
     return `<div class="gruppe">
-      <div class="kopf"><b>${esc(m.name)} ${esc(m.staerke)}</b>
+      <div class="kopf"><span style="display:flex;align-items:center;gap:10px">${pilleBild(m.id, m.foto, m.name + " " + m.staerke)}<b>${esc(m.name)} ${esc(m.staerke)}</b></span>
         ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
       <div class="info">${vorrat}</div>
       ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min) ? `<div class="info">Einnahme ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min)}</div>` : ""}
@@ -869,6 +887,8 @@ function medBearbeiten(id) {
   mahlzeitVorschau();
   $("mHinweis").value = m.hinweis || "";
   $("mPzn").value = ""; $("mPznText").hidden = true;
+  fotoNeu = null; fotoEntfernen = false;
+  fotoVorschauSetzen(m.foto ? fotoUrl(m.id, m.foto) : null);
   $("mTitel").textContent = m.id ? "Medikament bearbeiten" : "Neues Medikament";
   $("mAbbrechen").hidden = !m.id;
   if (m.id) $("mName").scrollIntoView({behavior: "smooth", block: "center"});
@@ -883,10 +903,51 @@ $("mSpeichern").onclick = async () => {
   if (id) body.aktiv = true;
   if (!id && $("mPzn").value) body.pzn = $("mPzn").value;
   try {
-    await api(id ? "PUT" : "POST", id ? `api/medikamente/${id}` : "api/medikamente", body);
+    const r = await api(id ? "PUT" : "POST", id ? `api/medikamente/${id}` : "api/medikamente", body);
+    const mid = id || r.id;
+    if (fotoNeu) await fotoSenden(mid, fotoNeu);
+    else if (fotoEntfernen && id) await api("DELETE", `api/medikamente/${id}/foto`);
     melden("mMeldung", "Gespeichert"); medBearbeiten(null); ladeMedikamente();
   } catch (e) { melden("mMeldung", e.message, true); }
 };
+
+// ---------------- Foto der Tablette ----------------
+let fotoNeu = null, fotoEntfernen = false;
+const fotoUrl = (id, version) => `foto/${id}.jpg?v=${encodeURIComponent(version)}`;
+function fotoVorschauSetzen(url) {
+  $("fotoVorschau").hidden = !url; if (url) $("fotoVorschau").src = url;
+  $("fotoWeg").hidden = !url;
+  $("fotoAufnehmen").textContent = url ? "📷 Neues Foto" : "📷 Foto aufnehmen";
+}
+async function fotoSenden(mid, blob) {
+  const a = await fetch(`api/medikamente/${mid}/foto`, {method: "PUT", headers: {"Content-Type": "image/jpeg"}, body: blob});
+  let j = {}; try { j = await a.json(); } catch (e) {}
+  if (!a.ok || j.ok === false) throw new Error("Foto: " + (j.meldung || `HTTP ${a.status}`));
+}
+$("fotoAufnehmen").onclick = () => $("fotoDatei").click();
+$("fotoDatei").onchange = async () => {
+  const datei = $("fotoDatei").files[0]; $("fotoDatei").value = "";
+  if (!datei) return;
+  try {
+    fotoNeu = await fotoVerkleinern(datei, 1200); fotoEntfernen = false;
+    fotoVorschauSetzen(URL.createObjectURL(fotoNeu));
+    melden("mMeldung", "Foto übernommen – mit „Speichern“ sichern.");
+  } catch (e) { melden("mMeldung", "Foto: " + e.message, true); }
+};
+$("fotoWeg").onclick = () => { fotoNeu = null; fotoEntfernen = true; fotoVorschauSetzen(null);
+                               melden("mMeldung", "Foto wird beim Speichern entfernt."); };
+$("fotoVorschau").onclick = () => fotoZeigen($("fotoVorschau").src, $("mName").value);
+function fotoZeigen(src, text) {
+  const o = $("fotoGross"); o.querySelector("img").src = src; o.querySelector(".unter").textContent = text || "";
+  o.hidden = false;
+}
+function pilleBild(id, version, name, gross) {
+  return version ? `<img class="pille${gross ? " gross" : ""}" loading="lazy" src="${fotoUrl(id, version)}" alt="" data-gross="${esc(name)}">` : "";
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("img.pille");
+  if (b) { e.stopPropagation(); fotoZeigen(b.src, b.dataset.gross); }
+});
 
 // ---------------- Packung scannen ----------------
 // Der Code wird im Browser gelesen (zxing-wasm, liegt im Add-on – kein Internet nötig).
@@ -1520,5 +1581,6 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("nav").hidden && !document.querySelector('[data-seite="heute"]').hidden) ladeHeute();
 });
 </script>
+<div id="fotoGross" hidden onclick="this.hidden=true"><img alt=""><div class="unter"></div></div>
 </body>
 </html>

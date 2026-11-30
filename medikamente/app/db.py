@@ -135,6 +135,8 @@ class Datenbank:
             spalten = {z["name"] for z in self._con.execute(f"PRAGMA table_info({tabelle})")}
             if "person_id" not in spalten:
                 self._con.execute(f"ALTER TABLE {tabelle} ADD COLUMN person_id INTEGER")
+        if "foto" not in {z["name"] for z in self._con.execute("PRAGMA table_info(medikamente)")}:
+            self._con.execute("ALTER TABLE medikamente ADD COLUMN foto TEXT")   # Version des Fotos
         self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
         self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
         self._schlaf_migrieren()
@@ -253,6 +255,28 @@ class Datenbank:
         return self.ausfuehren(f"INSERT INTO medikamente ({spalten}) VALUES ({platzhalter})",
                                *felder.values())
 
+    # --- Fotos der Tabletten/Kapseln (Dateien neben der Datenbank) ---------
+    @staticmethod
+    def foto_pfad(mid):
+        return os.path.join(os.path.dirname(os.path.abspath(DB_DATEI)), "fotos", f"{int(mid)}.jpg")
+
+    def foto_speichern(self, pers, mid, daten, version):
+        if not self.medikament(mid, pers):
+            raise ValueError("Medikament nicht gefunden")
+        pfad = self.foto_pfad(mid)
+        os.makedirs(os.path.dirname(pfad), exist_ok=True)
+        with open(pfad + ".neu", "wb") as f:
+            f.write(daten)
+        os.replace(pfad + ".neu", pfad)
+        self.ausfuehren("UPDATE medikamente SET foto = ? WHERE id = ? AND person_id = ?", version, mid, pers)
+
+    def foto_loeschen(self, mid):
+        try:
+            os.remove(self.foto_pfad(mid))
+        except FileNotFoundError:
+            pass
+        self.ausfuehren("UPDATE medikamente SET foto = NULL WHERE id = ?", mid)
+
     def medikament_loeschen(self, pers, mid):
         """Löscht ein Medikament samt Plan. Gibt es bereits Einnahmen, wird es nur
         deaktiviert, damit Berichte vollständig bleiben."""
@@ -265,6 +289,7 @@ class Datenbank:
                 self.ausfuehren("UPDATE medikamente SET aktiv = 0 WHERE id = ?", mid)
                 return "deaktiviert"
             self.ausfuehren("DELETE FROM pzn WHERE medikament_id = ?", mid)
+            self.foto_loeschen(mid)
             self.ausfuehren("DELETE FROM medikamente WHERE id = ?", mid)
             return "geloescht"
 
@@ -440,6 +465,8 @@ class Datenbank:
         if alles:
             self.ausfuehren("DELETE FROM pzn WHERE person_id = ?", pers)
             anzahl["plan"] = self.ausfuehren(f"DELETE FROM plan WHERE id IN ({plan_ids})", pers)
+            for m in self.alle("SELECT id FROM medikamente WHERE person_id = ? AND foto IS NOT NULL", pers):
+                self.foto_loeschen(m["id"])
             anzahl["medikamente"] = self.ausfuehren("DELETE FROM medikamente WHERE person_id = ?",
                                                     pers)
         else:

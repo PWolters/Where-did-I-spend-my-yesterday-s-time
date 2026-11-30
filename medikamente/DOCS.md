@@ -135,6 +135,11 @@ kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzei
 nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
 Ablauf der Zeit kommt **Essen wieder möglich**.
 
+**Foto der Tablette / Kapsel:** Beim Medikament (Vorrat → Bearbeiten) lässt
+sich ein Foto aufnehmen. Es erscheint bei „Jetzt einnehmen“, in der Tagesliste,
+im Vorrat (antippen = groß) und klein im Medikationsplan. Die Fotos liegen im
+Add-on (`/data/fotos`) und sind in der Home-Assistant-Sicherung enthalten.
+
 Unter **Heute** zeigt die Karte **Essen**, ob gerade gegessen werden darf und
 bis wann, mit einer Zeitachse für den Tag. Sie rechnet mit den **tatsächlichen**
 Einnahmezeiten: Wird die 15-Uhr-Tablette erst um 15:20 genommen, verschiebt
