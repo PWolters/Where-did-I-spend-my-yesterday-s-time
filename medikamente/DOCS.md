@@ -135,6 +135,12 @@ kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzei
 nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
 Ablauf der Zeit kommt **Essen wieder möglich**.
 
+Unter **Heute** zeigt die Karte **Essen**, ob gerade gegessen werden darf und
+bis wann, mit einer Zeitachse für den Tag. Sie rechnet mit den **tatsächlichen**
+Einnahmezeiten: Wird die 15-Uhr-Tablette erst um 15:20 genommen, verschiebt
+sich die Pause danach entsprechend. Noch offene Einnahmen zählen nach Plan
+(schraffiert); ist eine überfällig, gilt „jetzt“, bis sie genommen ist.
+
 ### Kritische Hinweise auf dem iPhone
 
 Damit Stufe 2 auch im Stumm-Modus klingelt, muss die Companion-App kritische
@@ -228,6 +234,7 @@ Je Person (`<person>` = Profilname, z. B. `peter`):
 |---|---|
 | `sensor.medikamente_<person>_naechste_einnahme` | Zeitpunkt der nächsten Einnahme, Attribut `medikamente` |
 | `sensor.medikamente_<person>_offen` | Anzahl fälliger, unbestätigter Einnahmen, Attribute `seit`, `stufe` |
+| `sensor.medikamente_<person>_essen` | `möglich` / `nicht essen`, Attribute `bis`, `voraussichtlich`, `sperrzeiten` – nach tatsächlichen Einnahmezeiten |
 | `sensor.medikamente_<person>_heute` | Heute genommen, Attribute `geplant`, `ausgelassen`, `verpasst` |
 | `sensor.medikament_<person>_<medikament>_vorrat` | Vorrat je Medikament, Attribute `reichweite_tage`, `leer_am` |
 | `sensor.medikamente_<person>_beweglichkeit` | Letzter Tagebuch-Zustand |

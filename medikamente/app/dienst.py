@@ -1214,6 +1214,69 @@ class Dienst:
                 g["mahlzeit"] = self._mahlzeit_zeile(g["einnahmen"])
         return gruppen
 
+    def essen_heute(self, pers, jetzt=None):
+        """Essenszeiten des Tages nach den tatsächlichen Einnahmezeiten.
+
+        Genommen → echte Uhrzeit; noch offen → geplante Zeit bzw. „Später“-Zeit,
+        und ist die schon vorbei, gilt „jetzt“ (die Tablette kommt ja erst noch).
+        Ausgelassene/verpasste Einnahmen sperren nichts.
+        """
+        jetzt = jetzt or self.jetzt()
+        tag = jetzt.date()
+        tag_start = datetime.combine(tag, datetime.min.time(), jetzt.tzinfo)
+        tag_ende = tag_start + timedelta(days=1)
+        zeilen = self.db.einnahmen_zeitraum(pers, (tag - timedelta(days=1)).isoformat(),
+                                            (tag + timedelta(days=1)).isoformat() + "T99")
+        gruppen = {}
+        for z in zeilen:
+            if z["status"] in ("ausgelassen", "verpasst"):
+                continue
+            if z["status"] == "genommen":
+                zeit, fest = self.lokal(z["zeitpunkt"]), True
+            else:
+                zeit = max(self.lokal(z["geplant"]),
+                           self.lokal(z["start"]) if z["start"] else self.lokal(z["geplant"]))
+                if zeit < jetzt:
+                    zeit = jetzt.replace(second=0, microsecond=0)
+                fest = False
+            schluessel = (z["geplant"] or z["zeitpunkt"], z["status"] == "genommen", zeit)
+            gruppen.setdefault(schluessel, {"zeit": zeit, "fest": fest, "geplant": z["geplant"],
+                                            "zeilen": []})["zeilen"].append(z)
+        einnahmen, sperren = [], []
+        for g in sorted(gruppen.values(), key=lambda g: g["zeit"]):
+            vorher, nachher, _ = self._essen_hinweise(g["zeilen"])
+            # Die Pause vorher beginnt nach Plan (die Tablette kam ja erst später); bei früherer Einnahme entsprechend früher
+            beginn = min(g["zeit"], self.lokal(g["geplant"])) if g["geplant"] else g["zeit"]
+            von, bis = beginn - timedelta(minutes=vorher), g["zeit"] + timedelta(minutes=nachher)
+            if bis <= tag_start or von >= tag_ende:
+                continue
+            einnahmen.append({"zeit": self.text(g["zeit"]), "fest": g["fest"],
+                              "geplant": g["geplant"],
+                              "verschoben": int((g["zeit"] - self.lokal(g["geplant"])).total_seconds() // 60)
+                              if g["geplant"] else 0,
+                              "medikamente": self._medikamentliste(g["zeilen"])})
+            if vorher or nachher:
+                sperren.append([von, bis, g["fest"]])
+        # überlappende Sperrzeiten zusammenfassen
+        zusammen = []
+        for von, bis, fest in sorted(sperren):
+            if zusammen and von <= zusammen[-1][1]:
+                zusammen[-1][1] = max(zusammen[-1][1], bis)
+                zusammen[-1][2] = zusammen[-1][2] and fest
+            else:
+                zusammen.append([von, bis, fest])
+        jetzt_gesperrt = next((s for s in zusammen if s[0] <= jetzt < s[1]), None)
+        naechste = next((s for s in zusammen if s[0] > jetzt), None)
+        if jetzt_gesperrt:
+            status = {"essen": False, "bis": self.text(jetzt_gesperrt[1]),
+                      "fest": jetzt_gesperrt[2]}
+        else:
+            status = {"essen": True, "bis": self.text(naechste[0]) if naechste else None,
+                      "fest": naechste[2] if naechste else True}
+        return {"status": status, "einnahmen": einnahmen,
+                "sperren": [{"von": self.text(max(v, tag_start)), "bis": self.text(min(b, tag_ende)),
+                             "fest": f} for v, b, f in zusammen]}
+
     def naechste(self, pers, jetzt):
         z = self.db.eine("SELECT geplant FROM einnahmen WHERE status = 'offen' AND person_id = ? "
                          "ORDER BY geplant LIMIT 1", pers)
@@ -1258,6 +1321,16 @@ class Dienst:
             "seit": self.lokal(offen[0]["geplant"]).isoformat() if offen else None,
             "stufe": STUFEN.get(max((z["stufe"] for z in offen), default=0), "–"),
             "medikamente": self._medikamentliste(offen)})
+
+        essen = self.essen_heute(pers, jetzt)
+        st = essen["status"]
+        await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_essen",
+                                     "möglich" if st["essen"] else "nicht essen", {
+            "friendly_name": f"{name}: Essen", "icon": "mdi:silverware-fork-knife" if st["essen"]
+            else "mdi:food-off",
+            "bis": self.lokal(st["bis"]).isoformat() if st["bis"] else None,
+            "voraussichtlich": not st["fest"],
+            "sperrzeiten": [f"{self.uhr(x['von'])}–{self.uhr(x['bis'])}" for x in essen["sperren"]]})
 
         tag = jetzt.date().isoformat()
         heute = [z for z in self.db.einnahmen_zeitraum(pers, tag, tag + "T99") if z["geplant"]]

@@ -230,6 +230,7 @@ def app_erstellen(d):
         return web.json_response({
             "jetzt": d.text(jetzt),
             "gruppen": d.heute(pers),
+            "essen": d.essen_heute(pers, jetzt),
             "naechste": {"geplant": geplant,
                          "medikamente": d._medikamentliste(zeilen) if zeilen else []},
             "tagebuch": d.db.tagebuch(pers, tag, tag + "T99"),

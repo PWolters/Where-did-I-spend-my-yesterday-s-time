@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.15.0
+- Heute: Karte **Essen** mit Zeitachse – Essenspausen nach den tatsächlichen Einnahmezeiten (später genommen → Pause verschiebt sich)
+- Neuer Sensor `sensor.medikamente_<person>_essen`
+
 ## 1.14.0
 - Eskalation: eigener Ton und Lautstärke für den kritischen Push, mit „▶ Ausprobieren“ (ohne vorher zu speichern)
 

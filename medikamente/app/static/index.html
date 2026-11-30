@@ -111,6 +111,16 @@
   #kamera .leiste { display: flex; gap: 10px; padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); }
   #kamera .leiste button { flex: 1; min-height: 56px; font-size: 17px; }
   .punkt { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 6px; }
+  #essenStatus { font-size: 20px; font-weight: 600; margin-bottom: 10px; }
+  #essenStatus .klein { display: block; font-size: 15px; font-weight: 400; color: var(--leise); margin-top: 2px; }
+  .eb { position: relative; height: 34px; margin: 24px 0 22px; border-radius: 6px; background: #81c784; overflow: visible; }
+  .eb .rot { position: absolute; top: 0; bottom: 0; background: #e57373; }
+  .eb .rot.vorauss { background: repeating-linear-gradient(135deg, #e57373 0 6px, #f3b3b3 6px 12px); }
+  .eb .tick { position: absolute; top: -5px; bottom: -5px; width: 3px; margin-left: -1.5px; background: #1a237e; border-radius: 2px; }
+  .eb .tick.vorauss { background: none; border-left: 3px dotted #1a237e; width: 0; }
+  .eb .jetzt { position: absolute; top: -9px; bottom: -9px; width: 0; border-left: 2px solid #000; }
+  .eb .jetzt::after { content: "jetzt"; position: absolute; top: -18px; left: -14px; font-size: 11px; font-weight: 600; }
+  .eb .std { position: absolute; top: 38px; font-size: 11px; color: var(--leise); transform: translateX(-50%); }
 </style>
 </head>
 <body>
@@ -156,6 +166,13 @@
         <input type="text" id="tbNotiz" placeholder="z. B. Zittern rechts, Treppe schwer">
       </label>
       <div class="meldung" id="tbMeldung"></div>
+    </div>
+
+    <div class="karte" id="essenKarte" hidden>
+      <h2>Essen</h2>
+      <div id="essenStatus"></div>
+      <div id="essenBalken"></div>
+      <div class="info" id="essenText"></div>
     </div>
 
     <div class="karte">
@@ -624,11 +641,51 @@ async function ladeHeute() {
     });
   }
 
+  essenZeigen(daten.essen, daten.jetzt);
   schlafKnopfZeigen();
   medikamente = daten.medikamente;
   const sel = $("zMed"), alt = sel.value;
   sel.innerHTML = medikamente.map(m => `<option value="${m.id}">${esc(m.name)} ${esc(m.staerke)}</option>`).join("");
   if (alt) sel.value = alt;
+}
+
+// Essenszeiten heute – nach den tatsächlichen Einnahmezeiten
+function essenZeigen(e, jetztText) {
+  const karte = $("essenKarte");
+  if (!e || !e.sperren.length) { karte.hidden = true; return; }
+  karte.hidden = false;
+  const tag = jetztText.slice(0, 10);
+  const min = t => t.slice(0, 10) < tag ? 0 : t.slice(0, 10) > tag ? 1440 : (+t.slice(11, 13)) * 60 + (+t.slice(14, 16));
+  const hm = m => m >= 1440 ? "24:00" : `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  const st = e.status, jetzt = min(jetztText);
+  if (st.essen) {
+    $("essenStatus").innerHTML = `🍽️ Essen möglich` + (st.bis
+      ? `<span class="klein">bis ${uhr(st.bis)} Uhr${st.fest ? "" : " (nach Plan)"}</span>`
+      : `<span class="klein">heute keine Essenspause mehr</span>`);
+  } else {
+    $("essenStatus").innerHTML = `🚫 Jetzt nichts essen` +
+      `<span class="klein">wieder ab ${uhr(st.bis)} Uhr` +
+      (st.fest ? "" : " – vorausgesetzt, die offenen Tabletten werden jetzt genommen; später genommen verschiebt sich das") +
+      `</span>`;
+  }
+  // Bereich: 6–24 Uhr, bei Bedarf früher
+  const anfang = Math.min(360, ...e.sperren.map(x => Math.floor(min(x.von) / 60) * 60), Math.floor(jetzt / 60) * 60);
+  const breite = 1440 - anfang, pos = m => ((Math.max(anfang, Math.min(1440, m)) - anfang) / breite * 100).toFixed(2) + "%";
+  let html = e.sperren.map(x => `<div class="rot ${x.fest ? "" : "vorauss"}" style="left:${pos(min(x.von))};width:calc(${pos(min(x.bis))} - ${pos(min(x.von))})"></div>`).join("");
+  html += e.einnahmen.filter(x => x.zeit.slice(0, 10) === tag).map(x =>
+    `<div class="tick ${x.fest ? "" : "vorauss"}" style="left:${pos(min(x.zeit))}" title="${esc(x.medikamente.join(", "))}"></div>`).join("");
+  html += `<div class="jetzt" style="left:${pos(jetzt)}"></div>`;
+  for (let h = Math.ceil(anfang / 60); h <= 24; h += 3) html += `<div class="std" style="left:${pos(h * 60)}">${h}</div>`;
+  $("essenBalken").innerHTML = `<div class="eb">${html}</div>`;
+  // Essenszeiten als Text (Lücken zwischen den Sperrzeiten)
+  const frei = []; let a = 0;
+  for (const x of e.sperren) { if (min(x.von) > a) frei.push([a, min(x.von)]); a = Math.max(a, min(x.bis)); }
+  if (a < 1440) frei.push([a, 1440]);
+  const verschoben = e.einnahmen.filter(x => x.fest && x.geplant && Math.abs(x.verschoben) >= 5);
+  $("essenText").innerHTML = `<b>Essen möglich:</b> ` + frei.map(([v, b]) => v === 0 ? `bis ${hm(b)}` : b === 1440 ? `ab ${hm(v)}` : `${hm(v)}–${hm(b)}`).join(" · ") +
+    `<br>Rot = nichts essen; Striche = Einnahmen (gepunktet/schraffiert = noch nicht genommen, nach Plan).` +
+    (verschoben.length ? `<br>Nach tatsächlicher Einnahme verschoben: ` + verschoben.map(x =>
+      `${uhr(x.geplant)} → ${uhr(x.zeit)}`).join(", ") : "");
 }
 
 document.querySelectorAll("button[data-zustand]").forEach(b => b.onclick = async () => {
