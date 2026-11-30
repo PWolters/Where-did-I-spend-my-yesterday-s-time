@@ -214,8 +214,8 @@
     <div class="karte">
       <h2>Packung scannen</h2>
       <div class="info">Halte den Strichcode mit „PZN“ oder den quadratischen Code auf der Packung in den Rahmen – die Kamera erkennt ihn von selbst.</div>
-      <input type="file" id="scanDatei" accept="image/*" capture="environment" hidden>
-      <input type="file" id="ocrDatei" accept="image/*" capture="environment" hidden>
+      <input type="file" id="scanDatei" accept="image/*" hidden>
+      <input type="file" id="ocrDatei" accept="image/*" hidden>
       <button class="primaer gross" id="scanKnopf">📷 Packung scannen</button>
       <div style="display:flex;gap:8px;margin-top:10px;align-items:stretch">
         <input type="text" id="pznEingabe" inputmode="numeric" maxlength="12" placeholder="… oder PZN eintippen" style="flex:1">
@@ -259,12 +259,12 @@
       <div style="display:flex;gap:12px;align-items:center;margin-bottom:12px">
         <img id="fotoVorschau" alt="" hidden>
         <div style="display:flex;flex-direction:column;gap:8px;flex:1">
-          <button class="klein" id="fotoAufnehmen">📷 Foto aufnehmen</button>
+          <button class="klein" id="fotoAufnehmen">📷 Foto hinzufügen</button>
           <button class="klein gefahr" id="fotoWeg" hidden>Foto entfernen</button>
         </div>
       </div>
-      <input type="file" id="fotoDatei" accept="image/*" capture="environment" hidden>
-      <div class="info" style="margin:-6px 0 10px">Tipp: Tablette auf ein helles Blatt legen und von oben fotografieren, nah heran.</div>
+      <input type="file" id="fotoDatei" accept="image/*" hidden>
+      <div class="info" style="margin:-6px 0 10px">Aufnehmen, aus der Fotomediathek oder aus „Dateien“. Tipp: Tablette auf ein helles Blatt legen und nah von oben fotografieren.</div>
       <div class="reihe">
         <button class="primaer" id="mSpeichern">Speichern</button>
         <button id="mAbbrechen" hidden>Abbrechen</button>
@@ -917,7 +917,7 @@ const fotoUrl = (id, version) => `foto/${id}.jpg?v=${encodeURIComponent(version)
 function fotoVorschauSetzen(url) {
   $("fotoVorschau").hidden = !url; if (url) $("fotoVorschau").src = url;
   $("fotoWeg").hidden = !url;
-  $("fotoAufnehmen").textContent = url ? "📷 Neues Foto" : "📷 Foto aufnehmen";
+  $("fotoAufnehmen").textContent = url ? "📷 Anderes Foto" : "📷 Foto hinzufügen";
 }
 async function fotoSenden(mid, blob) {
   const a = await fetch(`api/medikamente/${mid}/foto`, {method: "PUT", headers: {"Content-Type": "image/jpeg"}, body: blob});
@@ -1142,7 +1142,7 @@ function scanZeigen(r) {
     <div class="info">${extra ? extra + " · " : ""}noch keinem Medikament zugeordnet</div>
     ${pznKnoepfe(r.pzn)}
     <button class="primaer gross" id="scanFoto">📷 Vorderseite fotografieren</button>
-    <div class="info" style="margin-top:4px">Name, Stärke und Stückzahl werden vom Foto gelesen und vorgeschlagen.</div>
+    <div class="info" style="margin-top:4px">Name, Stärke und Stückzahl werden vom Foto gelesen und vorgeschlagen – neu aufnehmen oder aus Mediathek/Dateien wählen.</div>
     <button class="gross" id="scanNeu" style="font-size:17px;margin-top:8px">Ohne Foto anlegen</button>
     ${vorhandene.length ? `<div class="info" style="margin-top:14px">… oder einem vorhandenen zuordnen, z. B. bei einem anderen Hersteller:</div>
     <label class="feld" style="margin-top:6px">Medikament <select id="scanMed">${vorhandene.map(x =>

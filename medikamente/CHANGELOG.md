@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.16.1
+- Fotos (Tablette, Packungsvorderseite, Code) auch aus der Fotomediathek oder aus „Dateien“ wählbar, nicht nur mit der Kamera
+
 ## 1.16.0
 - Foto der Tablette / Kapsel in den Stammdaten – angezeigt bei „Jetzt einnehmen“, in der Tagesliste, im Vorrat (antippen = groß) und im Medikationsplan-PDF
 
