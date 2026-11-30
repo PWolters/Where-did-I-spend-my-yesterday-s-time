@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.17.0
+- Medikationsplan: Abschnitt **Vorrat und Nachbestellung** mit Restmenge, voraussichtlicher Reichweite (Tage und Datum, knapp = rot) und PZN-Strichcode je Medikament
+- Medikationsplan: Code im Format des **bundeseinheitlichen Medikationsplans** (DataMatrix) zum Einscannen in Praxis/Apotheke – braucht Nachname und Geburtsdatum (Einstellen → Profil)
+- Medikationsplan: QR-Code, der die App in Home Assistant öffnet
+
 ## 1.16.1
 - Fotos (Tablette, Packungsvorderseite, Code) auch aus der Fotomediathek oder aus „Dateien“ wählbar, nicht nur mit der Kamera
 

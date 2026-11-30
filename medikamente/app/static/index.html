@@ -307,6 +307,11 @@
       <label class="feld">Name (für Ansagen, Anrufe und Kontakte)
         <input type="text" id="eName">
       </label>
+      <div class="reihe">
+        <label class="feld">Nachname <input type="text" id="eNachname" autocomplete="family-name"></label>
+        <label class="feld">Geburtsdatum <input type="date" id="eGeburt"></label>
+      </div>
+      <div class="info">Nur für den Code auf dem Medikationsplan, den Praxis und Apotheke einscannen können (Format des bundeseinheitlichen Medikationsplans – Name und Geburtsdatum sind dort Pflicht). Ohne die Angaben entfällt dieser Code.</div>
       <div class="info" id="eBenutzer"></div>
     </div>
     <div class="karte">
@@ -1279,6 +1284,7 @@ async function ladeEinstellungen() {
   const j = await api("GET", "api/einstellungen");
   const w = j.werte, l = j.listen;
   $("eName").value = w.name || "";
+  $("eNachname").value = w.nachname || ""; $("eGeburt").value = w.geburtsdatum || "";
   $("sKritisch").value = w.stufe_kritisch_minuten; $("sWiederholen").value = w.wiederholen_minuten;
   $("sTon").value = w.kritisch_ton || "default"; $("sLaut").value = w.kritisch_lautstaerke || 100; lautText();
   $("sDurchsage").value = w.stufe_durchsage_minuten; $("sKontakte").value = w.stufe_kontakte_minuten;
@@ -1430,7 +1436,7 @@ $("eSpeichern").onclick = async () => {
     await api("POST", "api/einstellungen", {
       benachrichtigen: $("eNotify").value, person: $("ePerson").value, tts_entity: $("eTts").value,
       durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt"),
-      name: $("eName").value,
+      name: $("eName").value, nachname: $("eNachname").value, geburtsdatum: $("eGeburt").value,
       stufe_kritisch_minuten: $("sKritisch").value, wiederholen_minuten: $("sWiederholen").value,
       kritisch_ton: $("sTon").value.trim() || "default", kritisch_lautstaerke: $("sLaut").value,
       stufe_durchsage_minuten: $("sDurchsage").value, stufe_kontakte_minuten: $("sKontakte").value,

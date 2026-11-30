@@ -602,7 +602,16 @@ def app_erstellen(d):
         daten = await request.json()
         jetzt = d.jetzt().replace(tzinfo=None)
         if daten.get("art") == "plan":
-            pdf = medikationsplan.erstellen(d.db, pers, p["name"], jetzt)
+            vorrat = {v["id"]: v for v in d.vorrat_uebersicht(pers)}
+            try:     # HA-Adresse kann sich ändern – beim Erstellen frisch holen
+                cfg = await d.ha.konfiguration()
+                d.ha_url = (cfg.get("external_url") or cfg.get("internal_url") or "").rstrip("/")
+            except Exception:
+                pass
+            pdf = medikationsplan.erstellen(d.db, pers, p["name"], jetzt, {
+                "vorrat": vorrat, "pzn": d.db.pzn_je_medikament(pers),
+                "warnung_tage": p["vorrat_warnung_tage"], "app_url": d.app_url(),
+                "vorname": p["name"], "nachname": p["nachname"], "geburtsdatum": p["geburtsdatum"]})
             meta = {"dateiname": medikationsplan.dateiname(p["name"], jetzt),
                     "titel": f"Medikationsplan {p['name']}",
                     "betreff": f"Medikationsplan {p['name']} – Stand {jetzt.strftime('%d.%m.%Y')}",

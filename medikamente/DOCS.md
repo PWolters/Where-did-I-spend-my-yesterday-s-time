@@ -135,6 +135,20 @@ kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzei
 nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
 Ablauf der Zeit kommt **Essen wieder möglich**.
 
+**Medikationsplan (PDF)** enthält außerdem:
+- **Vorrat und Nachbestellung:** Restmenge, voraussichtliche Reichweite (nach
+  Plan) und – falls gescannt – den PZN-Strichcode, den die Apotheke direkt
+  einlesen kann. Knappe Medikamente sind rot.
+- **Code für Praxis und Apotheke:** ein DataMatrix-Code im Format des
+  bundeseinheitlichen Medikationsplans (BMP, Schema 2.5). Praxis- und
+  Apothekensoftware mit Medikationsplan-Modul kann damit den Plan einlesen.
+  Das Format verlangt Vor-, Nachname und Geburtsdatum – unter *Einstellen →
+  Profil* eintragen, sonst entfällt der Code. Ohne Arzneimitteldatenbank
+  stehen darin die eigenen Angaben (Name, Stärke, PZN falls gescannt);
+  bei mehr als vier Einnahmezeiten am Tag als Freitext mit Uhrzeiten.
+- **QR-Code zur App:** öffnet die Medikamenten-App in Home Assistant (nutzt
+  die externe bzw. interne URL aus den HA-Netzwerkeinstellungen).
+
 **Foto der Tablette / Kapsel:** Beim Medikament (Vorrat → Bearbeiten) lässt
 sich ein Foto aufnehmen. Es erscheint bei „Jetzt einnehmen“, in der Tagesliste,
 im Vorrat (antippen = groß) und klein im Medikationsplan. Die Fotos liegen im

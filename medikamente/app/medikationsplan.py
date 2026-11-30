@@ -28,6 +28,8 @@ KLEIN = ParagraphStyle("k", parent=TEXT, fontSize=9, leading=11, textColor=color
 ZELLE = ParagraphStyle("z", parent=TEXT, fontSize=11, leading=13)
 MENGE = ParagraphStyle("m", parent=TEXT, fontSize=14, leading=16, alignment=1)
 RECHTS = ParagraphStyle("r", parent=ZELLE, alignment=2)
+ZENTRIERT_KLEIN = ParagraphStyle("zk", parent=TEXT, fontSize=7.5, leading=9, alignment=1,
+                                 textColor=colors.HexColor("#555555"))
 
 
 def _tage_text(tage):
@@ -293,8 +295,134 @@ def zeilen_und_zeiten(db, pers):
     return ergebnis, zeiten
 
 
-def erstellen(db, pers, name="", jetzt=None):
-    """Erzeugt den Medikationsplan einer Person und gibt die PDF-Bytes zurück."""
+def _code39_pzn(pzn, hoehe=9 * mm):
+    """PZN-Strichcode wie auf der Packung (Code 39 mit „-“ vor der PZN)."""
+    from reportlab.graphics.barcode.common import Barcode  # noqa: F401
+    from reportlab.graphics.barcode.code39 import Standard39
+    return Standard39("-" + pzn, barHeight=hoehe, barWidth=0.27 * mm, checksum=0, quiet=0,
+                      lquiet=0, rquiet=0, humanReadable=False)
+
+
+def _qr(url, kante):
+    from reportlab.graphics.barcode.qr import QrCodeWidget
+    from reportlab.graphics.shapes import Drawing
+    w = QrCodeWidget(url, barLevel="M")
+    x1, y1, x2, y2 = w.getBounds()
+    d = Drawing(kante, kante, transform=[kante / (x2 - x1), 0, 0, kante / (y2 - y1), 0, 0])
+    d.add(w)
+    return d
+
+
+def _kopf(name, jetzt, extra):
+    teile = [Paragraph(f"Medikationsplan{' – ' + name if name else ''}", H1),
+             Paragraph(f"Stand: {jetzt.strftime('%d.%m.%Y')}"
+                       + (f" · geb. {datetime.strptime(extra['geburtsdatum'], '%Y-%m-%d').strftime('%d.%m.%Y')}"
+                          if extra.get("geburtsdatum") else ""), TEXT)]
+    return teile
+
+
+def _codes(extra):
+    """App-Link (QR) und Code im Format des bundeseinheitlichen Medikationsplans."""
+    zellen, breiten = [], []
+    if extra.get("bmp_xml"):
+        import bmp
+        zellen += [bmp.datamatrix_zeichnung(extra["bmp_xml"], 40 * mm),
+                   Paragraph("<b>Für Praxis und Apotheke</b><br/>Enthält diesen Plan im Format des "
+                             "bundeseinheitlichen Medikationsplans – mit dem Medikationsplan-Modul der "
+                             "Praxis- bzw. Apothekensoftware einscannen, statt abzutippen.", ZELLE)]
+        breiten += [46 * mm, 85 * mm]
+    if extra.get("app_url"):
+        zellen += [_qr(extra["app_url"], 28 * mm),
+                   Paragraph("<b>In Home Assistant öffnen</b><br/>Mit dem Handy scannen – öffnet die "
+                             "Medikamenten-App (Anmeldung bei Home Assistant nötig).", ZELLE)]
+        breiten += [34 * mm, 70 * mm]
+    if not zellen:
+        return []
+    t = Table([zellen], colWidths=breiten)
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]))
+    return [Spacer(1, 6 * mm), t]
+
+
+def _bmp_xml(zeilen, bedarf, extra, jetzt):
+    """BMP-XML aus den Planzeilen – nur mit Nachname und Geburtsdatum (Pflicht im Format)."""
+    import bmp
+    if not (extra.get("nachname") and extra.get("geburtsdatum") and extra.get("vorname")):
+        return None
+    pzn = extra.get("pzn", {})
+    regel = [bmp.medikament_xml(z["medikament"], z["mengen"], _tage_text(z["tage"]),
+                                mahlzeit_text(z["medikament"]["essen_vorher_min"],
+                                              z["medikament"]["essen_nachher_min"]),
+                                (pzn.get(z["medikament_id"]) or [{}])[0].get("pzn"))
+             for z in zeilen]
+    ohne = [bmp.medikament_xml(m, {}, "", mahlzeit_text(m["essen_vorher_min"], m["essen_nachher_min"]),
+                               (pzn.get(m["id"]) or [{}])[0].get("pzn")) for m in bedarf]
+    return bmp.plan_xml(extra["vorname"], extra["nachname"], extra["geburtsdatum"],
+                        f"{extra['vorname']} {extra['nachname']} (selbst geführt)", jetzt, regel, ohne)
+
+
+def _vorrat_abschnitt(zeilen, bedarf, nummern, extra, jetzt):
+    """Tabelle Restmenge, Reichweite und PZN-Code je Medikament."""
+    vorrat = extra.get("vorrat", {})
+    pzn = extra.get("pzn", {})
+    grenze = extra.get("warnung_tage") or 0
+    gesehen, eintraege = set(), []
+    for z in zeilen:
+        if z["medikament_id"] not in gesehen:
+            gesehen.add(z["medikament_id"])
+            eintraege.append((nummern.get((z["medikament_id"], z["tage"])), z["medikament"]))
+    eintraege += [(None, m) for m in bedarf]
+    if not eintraege:
+        return []
+    daten = [["", "Medikament", "Restmenge", "Reicht voraussichtlich", "PZN"]]
+    knapp_zeilen = []
+    for nr, m in eintraege:
+        v = vorrat.get(m["id"], {})
+        if m["vorrat"] is None:
+            rest, reicht = Paragraph('<font color="#888888">wird nicht gezählt</font>', ZELLE), ""
+        else:
+            rest = Paragraph(f"{zahl(m['vorrat'])} {einheit_plural(m['einheit'], m['vorrat'])}", ZELLE)
+            if v.get("reichweite") is not None:
+                tage = int(v["reichweite"])
+                bis = datetime.strptime(v["leer_am"], "%Y-%m-%d").strftime("%d.%m.%Y")
+                reicht = Paragraph(f"<b>{tage} Tag{'' if tage == 1 else 'e'}</b> – bis {bis}", ZELLE)
+                if grenze and v["reichweite"] <= grenze:
+                    knapp_zeilen.append(len(daten))
+            else:
+                reicht = Paragraph('<font color="#888888">kein fester Verbrauch</font>', ZELLE)
+        codes = (pzn.get(m["id"]) or [])
+        if codes:
+            code = Table([[_code39_pzn(codes[0]["pzn"])], [Paragraph(f"PZN {codes[0]['pzn']}", KLEIN)]])
+            code.setStyle(TableStyle([("LEFTPADDING", (0, 0), (-1, -1), 0), ("TOPPADDING", (0, 0), (-1, -1), 0),
+                                      ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+        else:
+            code = Paragraph('<font color="#888888">noch nicht gescannt</font>', ZELLE)
+        daten.append([Nummer(nr) if nr else "",
+                      Paragraph(f"<b>{m['name']}</b> {m['staerke'] or ''}", ZELLE), rest, reicht, code])
+    t = Table(daten, colWidths=[9 * mm, 80 * mm, 45 * mm, 60 * mm, 75 * mm], repeatRows=1)
+    stil = [("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("FONTSIZE", (0, 0), (-1, 0), 10),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3f2fd")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#b0bec5")),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("ALIGN", (0, 1), (0, -1), "CENTER"),
+            ("LEFTPADDING", (0, 0), (0, -1), 2), ("RIGHTPADDING", (0, 0), (0, -1), 2),
+            ("TOPPADDING", (0, 0), (-1, -1), 5), ("BOTTOMPADDING", (0, 0), (-1, -1), 5)]
+    for i in knapp_zeilen:
+        stil.append(("BACKGROUND", (2, i), (3, i), colors.HexColor("#ffebee")))
+    t.setStyle(TableStyle(stil))
+    return [KeepTogether([
+        Paragraph("Vorrat und Nachbestellung", H2), t, Spacer(1, 2 * mm),
+        Paragraph(f"Stand {jetzt.strftime('%d.%m.%Y %H:%M')}. Reichweite nach dem Plan berechnet"
+                  + (f"; rot = reicht höchstens {grenze} Tage" if grenze else "")
+                  + ". Den Strichcode kann die Apotheke direkt scannen.", KLEIN)])]
+
+
+def erstellen(db, pers, name="", jetzt=None, extra=None):
+    """Erzeugt den Medikationsplan einer Person und gibt die PDF-Bytes zurück.
+
+    extra (optional): vorrat {id: {reichweite, leer_am}}, pzn {id: [{pzn, packung}]},
+    warnung_tage, app_url, vorname, nachname, geburtsdatum (für den BMP-Code).
+    """
+    extra = extra or {}
     jetzt = jetzt or datetime.now()
     puffer = io.BytesIO()
     seite = landscape(A4)
@@ -303,20 +431,19 @@ def erstellen(db, pers, name="", jetzt=None):
                             title=f"Medikationsplan {name}".strip(),
                             author=name or "Home Assistant")
     breite = seite[0] - 28 * mm
-    teile = [
-        Paragraph(f"Medikationsplan{' – ' + name if name else ''}", H1),
-        Paragraph(f"Stand: {jetzt.strftime('%d.%m.%Y')}", TEXT),
-        Spacer(1, 4 * mm),
-    ]
-
     zeilen, zeiten = zeilen_und_zeiten(db, pers)
+    geplant = {z["medikament_id"] for z in zeilen}
+    bedarf = [m for m in db.medikamente(pers, nur_aktive=True) if m["id"] not in geplant]
+    extra = {**extra, "bmp_xml": _bmp_xml(zeilen, bedarf, extra, jetzt)}
+    teile = _kopf(name, jetzt, extra) + [Spacer(1, 4 * mm)]
+    nummern = {}
+
     if zeilen:
         # Bei sehr vielen Einnahmezeiten werden die Spalten schmaler
         zeit_breite = max(16 * mm, min(24 * mm, (breite - 150 * mm) / max(len(zeiten), 1)))
         hinweis_breite = breite - 9 * mm - 58 * mm - 28 * mm - zeit_breite * len(zeiten)
         kopf = ["", "Medikament", "Stärke"] + list(zeiten) + ["Hinweise"]
         daten = [kopf]
-        nummern = {}
         for nr, z in enumerate(zeilen, start=1):
             nummern[(z["medikament_id"], z["tage"])] = nr
             m = z["medikament"]
@@ -365,8 +492,6 @@ def erstellen(db, pers, name="", jetzt=None):
         teile.append(Paragraph("Es sind keine Einnahmezeiten hinterlegt.", TEXT))
 
     # Aktive Medikamente ohne feste Zeit
-    geplant = {z["medikament_id"] for z in zeilen}
-    bedarf = [m for m in db.medikamente(pers, nur_aktive=True) if m["id"] not in geplant]
     if bedarf:
         teile.append(Paragraph("Bei Bedarf / ohne feste Zeit", H2))
         daten = [["Medikament", "Stärke", "Hinweise"]]
@@ -387,6 +512,11 @@ def erstellen(db, pers, name="", jetzt=None):
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ]))
         teile.append(t)
+
+    codes = _codes(extra)
+    if codes:
+        teile.append(KeepTogether(codes))
+    teile.extend(_vorrat_abschnitt(zeilen, bedarf, nummern, extra, jetzt))
 
     def fusszeile(canvas, doc_):
         canvas.saveState()

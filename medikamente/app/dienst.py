@@ -9,6 +9,8 @@ import json
 import logging
 import os
 import re
+
+import bmp
 from datetime import datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -34,6 +36,9 @@ TAKT_SEKUNDEN = 20
 
 # Einstellungen je Person (in der Weboberfläche gepflegt) mit Standardwerten
 PERSON_STANDARD = {
+    # Für den Code auf dem Medikationsplan (Format bundeseinheitlicher Medikationsplan)
+    "nachname": "",
+    "geburtsdatum": "",            # JJJJ-MM-TT
     # Ziele
     "benachrichtigen": "",
     "person": "",                  # person-Entität für „Durchsage nur zu Hause“
@@ -179,6 +184,7 @@ class Dienst:
         self.tz = ZoneInfo("Europe/Berlin")
         self.sperre = asyncio.Lock()
         self.addon_slug = "local_medikamente"
+        self.ha_url = ""
         self._sensor_auffrischen = datetime.min
         self._wa_wartet = {}       # Nummer → {person: {geplant, rolle, ziel, zeit}}
         self._migrieren()
@@ -209,6 +215,7 @@ class Dienst:
         try:
             cfg = await self.ha.konfiguration()
             self.tz = ZoneInfo(cfg.get("time_zone") or "Europe/Berlin")
+            self.ha_url = (cfg.get("external_url") or cfg.get("internal_url") or "").rstrip("/")
         except Exception as e:
             _LOGGER.warning("Zeitzone aus HA nicht lesbar, nutze Europe/Berlin: %s", e)
         self.addon_slug = await self.ha.addon_slug()
@@ -297,6 +304,8 @@ class Dienst:
                 neu[k] = [str(x) for x in wert if str(x).strip()]
             else:
                 neu[k] = str(wert or "").strip()
+        neu["nachname"] = str(neu.get("nachname") or "").strip()[:45]
+        neu["geburtsdatum"] = bmp.geburtsdatum_pruefen(neu.get("geburtsdatum"))
         neu["kritisch_ton"] = neu.get("kritisch_ton") or "default"
         if not re.fullmatch(r"[\w .()+-]{1,120}", neu["kritisch_ton"]):
             raise ValueError("Ton: bitte nur den Dateinamen, z. B. default oder Alarm.caf")
@@ -453,6 +462,10 @@ class Dienst:
         if len(liste) > 1:
             return ", ".join(liste[:-1]) + " und " + liste[-1]
         return liste[0]
+
+    def app_url(self):
+        """Volle Adresse der App in Home Assistant (für den QR-Code) – oder leer."""
+        return f"{self.ha_url}/{self.addon_slug}" if self.ha_url else ""
 
     def _panel_url(self):
         # Seitenleisten-Eintrag des Add-ons: Pfad = Slug (z. B. /abc123_medikamente).
