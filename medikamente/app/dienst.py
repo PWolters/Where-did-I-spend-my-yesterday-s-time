@@ -1307,7 +1307,39 @@ class Dienst:
                   "aus dem aktuellen Vorrat erstellt.")
         return betreff, text
 
-    async def rezept_anfordern(self, pers, arzt_id, mids=None, art="manuell", nur_vorschau=False):
+    async def rezept_test(self, pers):
+        """Je Arzt eine Probe-Mail an die eigene Adresse – genau so, wie sie beim Arzt ankäme.
+
+        Es wird nichts als angefordert markiert. Ohne fällige Medikamente werden alle
+        Medikamente dieses Arztes genommen, damit man den Text sieht.
+        """
+        p = self.konfig(pers)
+        an = (p.get("eigene_email") or "").strip()
+        if not an:
+            raise ValueError("Bitte zuerst unter Profil die eigene E-Mail eintragen")
+        lage = self.rezept_lage(pers, p)
+        alle = self.vorrat_uebersicht(pers)
+        ergebnis = []
+        for arzt in self.db.aerzte(pers):
+            l = lage.get(arzt["id"], {"faellig": [], "urlaub": {"modus": None}})
+            meds = l["faellig"] or [v for v in alle if v.get("arzt_id") == arzt["id"]]
+            if not meds:
+                continue
+            betreff, text = self.rezept_mail(p, arzt, meds, l["urlaub"])
+            ziel = ((arzt.get("vertretung_email") or "niemanden – Arzt im Urlaub, keine Vertretungs-E-Mail; es käme "
+                     "eine Push-Nachricht zum Anrufen") if l["urlaub"]["modus"] == "im_urlaub"
+                    else (arzt["email"] or "– keine E-Mail, es käme eine Push-Nachricht zum Anrufen –"))
+            text += (f"\n\n────────────\nTEST: Diese Mail ginge an {ziel}. Es wurde nichts angefordert"
+                     + ("" if l["faellig"] else " (zurzeit ist nichts fällig – Beispiel mit allen Medikamenten)")
+                     + ".")
+            await mail.senden(self.o, [an], "TEST – " + betreff, text)
+            ergebnis.append({"arzt": arzt["name"], "ziel": ziel, "medikamente": len(meds)})
+        if not ergebnis:
+            raise ValueError("Noch kein Arzt mit zugeordneten Medikamenten")
+        return {"an": an, "mails": ergebnis}
+
+    async def rezept_anfordern(self, pers, arzt_id, mids=None, art="manuell", nur_vorschau=False,
+                               test=False):
         """Rezept per Mail anfordern. mids=None → alle fälligen Medikamente dieses Arztes."""
         p = self.konfig(pers)
         arzt = self.db.arzt(arzt_id, pers)
@@ -1337,6 +1369,14 @@ class Dienst:
                     "kopie": p.get("eigene_email") or ""}
         jetzt = self.jetzt()
         liste = [f"{m['name']} {m['staerke'] or ''}".strip() for m in meds]
+        if test:
+            an = (p.get("eigene_email") or "").strip()
+            if not an:
+                raise ValueError("Bitte zuerst unter Profil die eigene E-Mail eintragen")
+            await mail.senden(self.o, [an], "TEST – " + betreff,
+                              text + f"\n\n────────────\nTEST: Diese Mail ginge an {empfaenger or '–'}. "
+                                     "Es wurde nichts angefordert.")
+            return {"an": an, "medikamente": liste, "hinweis": hinweis}
         if not empfaenger:
             if urlaub["modus"] == "im_urlaub":
                 raise ValueError(f"{arzt['name']} ist im Urlaub und für die Vertretung ist keine "

@@ -299,6 +299,7 @@
         <pre id="rpText" style="white-space:pre-wrap;font:inherit;font-size:14px;background:#f5f5f5;padding:10px;border-radius:8px;max-height:320px;overflow:auto"></pre>
         <div class="reihe">
           <button class="primaer" id="rpSenden">📧 Jetzt senden</button>
+          <button id="rpTest">🧪 Test an mich</button>
           <button id="rpZu">Abbrechen</button>
         </div>
         <div class="meldung" id="rpMeldung"></div>
@@ -501,6 +502,9 @@
         <button class="gross" id="mtSenden" style="flex:none;width:auto;padding:0 16px">✉️ Testen</button>
       </div>
       <div class="meldung" id="mtMeldung"></div>
+      <button class="klein" id="mtRezept" style="margin-top:10px">🧪 Rezeptanforderungen als Test an mich</button>
+      <div class="info">Schickt je Arzt eine Mail an deine eigene E-Mail (Profil) – genau so, wie sie beim Arzt ankäme, mit „TEST“ im Betreff. Es wird nichts angefordert.</div>
+      <div class="meldung" id="mtRezeptMeldung"></div>
     </div>
     <div class="karte">
       <h2>Vorrat &amp; Tagebuch</h2>
@@ -1000,6 +1004,16 @@ $("mtSenden").onclick = async () => {
   $("mtSenden").disabled = false;
 };
 
+$("mtRezept").onclick = async () => {
+  $("mtRezept").disabled = true; melden("mtRezeptMeldung", "Sende …");
+  try {
+    const r = await api("POST", "api/rezept-test", {});
+    melden("mtRezeptMeldung", `✅ ${r.mails.length} Test-Mail${r.mails.length === 1 ? "" : "s"} an ${r.an}: ` +
+      r.mails.map(m => `${m.arzt} (${m.medikamente} Medikament${m.medikamente === 1 ? "" : "e"})`).join(", "));
+  } catch (e) { melden("mtRezeptMeldung", "❌ " + e.message, true); }
+  $("mtRezept").disabled = false;
+};
+
 // ---------------- Ärzte & Rezepte ----------------
 let aerzteDaten = [], rezeptFuer = null;
 function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ""; }
@@ -1096,6 +1110,13 @@ function rezeptPanel(id) {
   rezeptVorschau();
 }
 $("rpZu").onclick = () => { $("rezeptPanel").hidden = true; };
+$("rpTest").onclick = async () => {
+  const ids = [...$("rpMeds").querySelectorAll("input:checked")].map(x => Number(x.value));
+  try {
+    const r = await api("POST", `api/aerzte/${rezeptFuer}/anfordern`, {medikamente: ids, test: true});
+    melden("rpMeldung", `🧪 Test-Mail an ${r.an} verschickt – nichts angefordert.`);
+  } catch (e) { melden("rpMeldung", e.message, true); }
+};
 $("rpSenden").onclick = async () => {
   const ids = [...$("rpMeds").querySelectorAll("input:checked")].map(x => Number(x.value));
   $("rpSenden").disabled = true;

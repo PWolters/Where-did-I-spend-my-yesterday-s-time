@@ -505,12 +505,23 @@ def app_erstellen(d):
         d.db.arzt_loeschen(person(request), int(request.match_info["aid"]))
         return web.json_response({"ok": True})
 
+    @routes.post("/api/rezept-test")
+    async def rezept_testmail(request):
+        try:
+            ergebnis = await d.rezept_test(person(request))
+        except (ValueError, RuntimeError) as e:
+            raise ValueError(str(e)) from e
+        except Exception as e:
+            raise ValueError(mail.fehler_erklaeren(e)) from e
+        return web.json_response({"ok": True, **ergebnis})
+
     @routes.post("/api/aerzte/{aid}/anfordern")
     async def rezept_anfordern(request):
         pers = person(request)
         daten = await request.json()
         ergebnis = await d.rezept_anfordern(pers, int(request.match_info["aid"]), daten.get("medikamente"),
-                                            "manuell", nur_vorschau=bool(daten.get("vorschau")))
+                                            "manuell", nur_vorschau=bool(daten.get("vorschau")),
+                                            test=bool(daten.get("test")))
         await d.sensoren(erzwingen=True)
         return web.json_response({"ok": True, **ergebnis})
 

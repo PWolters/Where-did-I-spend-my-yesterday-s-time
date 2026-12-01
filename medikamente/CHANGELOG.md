@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.22.0
+- **Test-Rezeptanforderung:** Einstellen → E-Mail-Versand schickt je Arzt die Mail an die eigene Adresse, genau so wie beim Arzt (mit „TEST“ im Betreff und Hinweis, wohin sie ginge); beim manuellen Anfordern zusätzlich „🧪 Test an mich“. Es wird nichts angefordert
+
 ## 1.21.0
 - Ärzte: **Urlaubszeiten** (mehrere Zeiträume) und **Vertretung** (Name, E-Mail, Telefon)
 - Vor dem Urlaub (innerhalb der Vorlauf-Tage) wird schon für die ganze Urlaubszeit angefordert – die Mail nennt den Grund
