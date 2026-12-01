@@ -135,7 +135,15 @@ kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzei
 nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
 Ablauf der Zeit kommt **Essen wieder möglich**.
 
+**Master:** Der Eigentümer der Home-Assistant-Installation (der Benutzer, der
+HA eingerichtet hat) ist Master. Er sieht oben „👑 Ansicht von“ und kann damit
+jedes Profil öffnen und alles darin ändern – Medikamente, Plan, Vorrat,
+Einnahmen, Tagebuch, Einstellungen, PDFs. Ein Hinweis zeigt, wessen Daten
+gerade offen sind. Alle anderen sehen und ändern nur ihr eigenes Profil.
+
 **Medikationsplan (PDF)** enthält außerdem:
+- **Summen:** Stück am Tag je Medikament (Spalte „Summe“), je Uhrzeit (Zeile
+  unten) und in der Ecke alle Stück am Tag zusammen.
 - **Vorrat und Nachbestellung:** Restmenge, voraussichtliche Reichweite (nach
   Plan) und – falls gescannt – den PZN-Strichcode, den die Apotheke direkt
   einlesen kann. Knappe Medikamente sind rot.

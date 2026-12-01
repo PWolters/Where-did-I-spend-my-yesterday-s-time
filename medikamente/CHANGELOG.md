@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.18.0
+- **Master:** Der Eigentümer der Home-Assistant-Installation kann oben über „👑 Ansicht von“ jedes Profil öffnen und alles darin ändern; alle anderen sehen weiterhin nur ihr eigenes
+- Medikationsplan: Summen je Medikament (Spalte „Summe“), je Uhrzeit (Zeile unten) und Gesamtsumme der Stück am Tag in der Ecke
+
 ## 1.17.0
 - Medikationsplan: Abschnitt **Vorrat und Nachbestellung** mit Restmenge, voraussichtlicher Reichweite (Tage und Datum, knapp = rot) und PZN-Strichcode je Medikament
 - Medikationsplan: Code im Format des **bundeseinheitlichen Medikationsplans** (DataMatrix) zum Einscannen in Praxis/Apotheke – braucht Nachname und Geburtsdatum (Einstellen → Profil)

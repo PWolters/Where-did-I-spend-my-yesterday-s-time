@@ -129,12 +129,23 @@
                align-items: center; justify-content: center; padding: 16px; }
   #fotoGross img { max-width: 100%; max-height: 80vh; border-radius: 12px; }
   #fotoGross .unter { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: #fff; font-size: 18px; }
+  #masterLeiste { margin: 6px 0 12px; }
+  #masterLeiste label { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--leise); }
+  #masterLeiste select { flex: 1; min-height: 40px; font-size: 17px; }
+  #masterHinweis { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fff3e0;
+                   border: 2px solid #fb8c00; color: #6d3d00; font-size: 16px; }
 </style>
 </head>
 <body>
 <main>
   <h1 id="titel">Medikamente</h1>
   <div class="datum" id="datum"></div>
+  <div id="masterLeiste" hidden>
+    <label>👑 Ansicht von
+      <select id="masterWahl"></select>
+    </label>
+    <div id="masterHinweis" hidden>Du siehst und änderst gerade die Daten von <b id="masterName"></b>.</div>
+  </div>
 
   <!-- ================= PROFIL ================= -->
   <section data-seite="profil" hidden>
@@ -574,6 +585,40 @@ function plural(e, m) {
 }
 function menge(m, e) { return `${zahl(m)} ${plural(e, m)}`; }
 
+// ---------------- Master: Ansicht einer anderen Person ----------------
+let ansicht = null, eigeneId = null, allePersonen = [];
+function mitPerson(url) {
+  if (!ansicht || ansicht === eigeneId || !/^(api|dokument|foto)\//.test(url) || url.startsWith("api/ich")) return url;
+  return url + (url.includes("?") ? "&" : "?") + "person=" + ansicht;
+}
+const _fetch = window.fetch.bind(window);
+window.fetch = (u, o) => _fetch(typeof u === "string" ? mitPerson(u) : u, o);
+function masterEinrichten(j) {
+  eigeneId = j.person.id;
+  if (!j.master || j.personen.length < 2) { $("masterLeiste").hidden = true; ansicht = null; return; }
+  $("masterLeiste").hidden = false;
+  allePersonen = j.personen;
+  try { const g = Number(sessionStorage.getItem("ansicht")); if (j.personen.some(p => p.id === g)) ansicht = g; } catch (e) {}
+  $("masterWahl").innerHTML = j.personen.map(p =>
+    `<option value="${p.id}">${esc(p.name)}${p.id === eigeneId ? " (ich)" : ""}</option>`).join("");
+  $("masterWahl").value = String(ansicht || eigeneId);
+  masterHinweisZeigen();
+}
+function masterHinweisZeigen() {
+  const fremd = ansicht && ansicht !== eigeneId;
+  $("masterHinweis").hidden = !fremd;
+  const p = allePersonen.find(x => x.id === (ansicht || eigeneId));
+  if (fremd) $("masterName").textContent = p ? p.name : "";
+  if (p) $("titel").textContent = `Medikamente – ${p.name}`;
+}
+$("masterWahl").onchange = () => {
+  ansicht = Number($("masterWahl").value);
+  try { sessionStorage.setItem("ansicht", ansicht); } catch (e) {}
+  masterHinweisZeigen();
+  const aktiv = document.querySelector("nav button.aktiv");
+  zeige(aktiv ? aktiv.dataset.tab : "heute");
+};
+
 async function api(methode, pfad, body) {
   const r = await fetch(pfad, {method: methode, headers: {"Content-Type": "application/json"},
                                body: body === undefined ? undefined : JSON.stringify(body)});
@@ -918,7 +963,7 @@ $("mSpeichern").onclick = async () => {
 
 // ---------------- Foto der Tablette ----------------
 let fotoNeu = null, fotoEntfernen = false;
-const fotoUrl = (id, version) => `foto/${id}.jpg?v=${encodeURIComponent(version)}`;
+const fotoUrl = (id, version) => mitPerson(`foto/${id}.jpg?v=${encodeURIComponent(version)}`);
 function fotoVorschauSetzen(url) {
   $("fotoVorschau").hidden = !url; if (url) $("fotoVorschau").src = url;
   $("fotoWeg").hidden = !url;
@@ -1493,7 +1538,7 @@ async function dokumentOeffnen(art, meldungsfeld) {
     if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     pdfDatei = new File([await r.blob()], dok.dateiname, {type: "application/pdf"});
     pdfUrl = URL.createObjectURL(pdfDatei);
-    $("pdfSeiten").innerHTML = dok.seiten.map(s => `<img src="dokument/${dok.id}/${s}" alt="Seite">`).join("");
+    $("pdfSeiten").innerHTML = dok.seiten.map(s => `<img src="${mitPerson(`dokument/${dok.id}/${s}`)}" alt="Seite">`).join("");
     $("pdfDrucken").hidden = !dok.drucken;
     $("pdfMailen").hidden = !dok.mailen;
     $("pdfMail").hidden = true; $("pdfMeldung").textContent = "";
@@ -1578,6 +1623,7 @@ async function starten() {
   const j = await (await fetch("api/ich")).json();
   if (!j.person) { zeigeProfil(); return; }
   $("nav").hidden = false;
+  masterEinrichten(j);
   $("eBenutzer").textContent = j.benutzer ? `Gehört zum Home-Assistant-Benutzer ${j.benutzer}.` : "";
   zeige("heute");
 }

@@ -170,6 +170,26 @@ def app_erstellen(d):
     routes = web.RouteTableDef()
 
     def person(request):
+        """Profil, um das es geht: das eigene – oder, nur für den Master, ein gewähltes
+        (Parameter ?person=<id> bzw. Kopfzeile X-Person)."""
+        eigen = eigene_person(request)
+        gewuenscht = request.query.get("person") or request.headers.get("X-Person")
+        if not gewuenscht:
+            return eigen
+        try:
+            gewuenscht = int(gewuenscht)
+        except ValueError:
+            raise ValueError("Ungültige Person") from None
+        if gewuenscht == eigen:
+            return eigen
+        uid, _ = benutzer(request)
+        if not d.ist_master(uid, eigen):
+            raise PermissionError("Nur der Master darf die Daten anderer Personen sehen und ändern")
+        if not d.db.person(gewuenscht):
+            raise ValueError("Diese Person gibt es nicht")
+        return gewuenscht
+
+    def eigene_person(request):
         """ID des Profils, das dem angemeldeten HA-Benutzer gehört."""
         uid, _ = benutzer(request)
         if uid:
@@ -196,10 +216,13 @@ def app_erstellen(d):
     async def ich(request):
         uid, name = benutzer(request)
         try:
-            pers = person(request)
+            pers = eigene_person(request)
             p = d.db.person(pers)
-            return web.json_response({"ok": True, "benutzer": name,
-                                      "person": {"id": p["id"], "name": p["name"]}})
+            master = d.ist_master(uid, pers)
+            return web.json_response({
+                "ok": True, "benutzer": name, "person": {"id": p["id"], "name": p["name"]},
+                "master": master,
+                "personen": [{"id": x["id"], "name": x["name"]} for x in d.db.personen()] if master else []})
         except KeinProfil:
             frei = [{"id": p["id"], "name": p["name"]} for p in d.db.personen()
                     if not p["ha_user_id"]]

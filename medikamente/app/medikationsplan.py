@@ -440,9 +440,11 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
 
     if zeilen:
         # Bei sehr vielen Einnahmezeiten werden die Spalten schmaler
-        zeit_breite = max(16 * mm, min(24 * mm, (breite - 150 * mm) / max(len(zeiten), 1)))
-        hinweis_breite = breite - 9 * mm - 58 * mm - 28 * mm - zeit_breite * len(zeiten)
-        kopf = ["", "Medikament", "Stärke"] + list(zeiten) + ["Hinweise"]
+        summe_breite = 15 * mm
+        zeit_breite = max(15 * mm, min(24 * mm, (breite - 150 * mm - summe_breite) / max(len(zeiten), 1)))
+        hinweis_breite = breite - 9 * mm - 58 * mm - 28 * mm - zeit_breite * len(zeiten) - summe_breite
+        kopf = ["", "Medikament", "Stärke"] + list(zeiten) + ["Summe", "Hinweise"]
+        spalten_summe = {zeit: 0.0 for zeit in zeiten}
         daten = [kopf]
         for nr, z in enumerate(zeilen, start=1):
             nummern[(z["medikament_id"], z["tage"])] = nr
@@ -459,19 +461,30 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
             zellen = []
             for zeit in zeiten:
                 menge = z["mengen"].get(zeit)
+                if menge:
+                    spalten_summe[zeit] += menge
                 zellen.append(Paragraph(zahl(menge), MENGE) if menge else
                               Paragraph('<font color="#bbbbbb">–</font>', MENGE))
+            zeilen_summe = sum(z["mengen"].values())
             daten.append([Nummer(nr), _name_zelle(db, m),
                           Paragraph(m["staerke"] or "", RECHTS)] + zellen +
-                         [Paragraph("<br/>".join(hinweise), ZELLE)])
+                         [Paragraph(f"<b>{zahl(zeilen_summe)}</b>", MENGE),
+                          Paragraph("<br/>".join(hinweise), ZELLE)])
+        gesamt = sum(spalten_summe.values())
+        summen_zeile = len(daten)
+        daten.append(["", Paragraph("<b>Summe je Uhrzeit</b>", ZELLE), ""] +
+                     [Paragraph(f"<b>{zahl(spalten_summe[zeit])}</b>" if spalten_summe[zeit] else
+                                '<font color="#bbbbbb">–</font>', MENGE) for zeit in zeiten] +
+                     [Paragraph(f'<font size=15><b>{zahl(gesamt)}</b></font>', MENGE),
+                      Paragraph("Stück am Tag insgesamt", ZELLE)])
         t = Table(daten, colWidths=[9 * mm, 58 * mm, 28 * mm] + [zeit_breite] * len(zeiten) +
-                  [max(hinweis_breite, 40 * mm)], repeatRows=1)
+                  [summe_breite, max(hinweis_breite, 38 * mm)], repeatRows=1)
         stil = [
             ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
             ("FONTSIZE", (0, 0), (-1, 0), 10),
             ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e3f2fd")),
             ("ALIGN", (2, 0), (2, 0), "RIGHT"),                 # „Stärke“
-            ("ALIGN", (3, 0), (2 + len(zeiten), 0), "CENTER"),  # Uhrzeiten
+            ("ALIGN", (3, 0), (3 + len(zeiten), 0), "CENTER"),  # Uhrzeiten und Summe
             ("ALIGN", (0, 1), (0, -1), "CENTER"),               # Nummern
             ("LEFTPADDING", (0, 0), (0, -1), 2),
             ("RIGHTPADDING", (0, 0), (0, -1), 2),
@@ -483,10 +496,20 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
         for i in range(1, len(daten)):
             if i % 2 == 0:
                 stil.append(("BACKGROUND", (0, i), (-1, i), colors.HexColor("#fafafa")))
+        summe_spalte = 3 + len(zeiten)
+        stil += [("BACKGROUND", (summe_spalte, 0), (summe_spalte, -1), colors.HexColor("#eef4f8")),
+                 ("BACKGROUND", (0, summen_zeile), (-1, summen_zeile), colors.HexColor("#eef4f8")),
+                 ("BACKGROUND", (summe_spalte, summen_zeile), (summe_spalte, summen_zeile),
+                  colors.HexColor("#d6e6f2")),
+                 ("SPAN", (1, summen_zeile), (2, summen_zeile)),
+                 ("LINEABOVE", (0, summen_zeile), (-1, summen_zeile), 1.2, colors.HexColor("#607d8b")),
+                 ("LINEBEFORE", (summe_spalte, 0), (summe_spalte, -1), 1.2, colors.HexColor("#607d8b"))]
         t.setStyle(TableStyle(stil))
         teile.append(t)
         teile.append(Spacer(1, 2 * mm))
-        teile.append(Paragraph("Zahlen = Anzahl je Einnahme (z. B. ½ = eine halbe Tablette).", KLEIN))
+        teile.append(Paragraph("Zahlen = Anzahl je Einnahme (z. B. ½ = eine halbe Tablette). "
+                               "Summe = Stück am Tag je Medikament bzw. je Uhrzeit; unten rechts alle "
+                               "Stück am Tag zusammen.", KLEIN))
         teile.extend(zeitachse(db, pers, breite, nummern))
     else:
         teile.append(Paragraph("Es sind keine Einnahmezeiten hinterlegt.", TEXT))

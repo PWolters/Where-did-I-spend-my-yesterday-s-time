@@ -185,6 +185,7 @@ class Dienst:
         self.sperre = asyncio.Lock()
         self.addon_slug = "local_medikamente"
         self.ha_url = ""
+        self.master_ids, self.master_bekannt = set(), False
         self._sensor_auffrischen = datetime.min
         self._wa_wartet = {}       # Nummer → {person: {geplant, rolle, ziel, zeit}}
         self._migrieren()
@@ -219,6 +220,7 @@ class Dienst:
         except Exception as e:
             _LOGGER.warning("Zeitzone aus HA nicht lesbar, nutze Europe/Berlin: %s", e)
         self.addon_slug = await self.ha.addon_slug()
+        await self.master_laden()
         personen = self.db.personen()
         _LOGGER.info("Zeitzone: %s, Add-on: %s, Personen: %s", self.tz, self.addon_slug,
                      ", ".join(f"{p['name']} ({p['ha_user_name'] or 'ohne Benutzer'})"
@@ -462,6 +464,24 @@ class Dienst:
         if len(liste) > 1:
             return ", ".join(liste[:-1]) + " und " + liste[-1]
         return liste[0]
+
+    async def master_laden(self):
+        """Master = Eigentümer der Home-Assistant-Installation (sieht und ändert alle Profile)."""
+        try:
+            benutzer = await self.ha.ws_befehl("config/auth/list")
+            self.master_ids = {b["id"] for b in benutzer if b.get("is_owner")}
+            self.master_bekannt = True
+            _LOGGER.info("Master (HA-Eigentümer): %s", ", ".join(
+                b.get("name") or b["id"] for b in benutzer if b.get("is_owner")) or "keiner")
+        except Exception as e:
+            _LOGGER.warning("HA-Eigentümer nicht ermittelbar (%s) – Master ist das erste Profil", e)
+            self.master_bekannt = False
+
+    def ist_master(self, uid, pers):
+        if self.master_bekannt:
+            return bool(uid) and uid in self.master_ids
+        personen = self.db.personen()
+        return bool(personen) and min(p["id"] for p in personen) == pers
 
     def app_url(self):
         """Volle Adresse der App in Home Assistant (für den QR-Code) – oder leer."""
