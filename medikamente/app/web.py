@@ -18,7 +18,7 @@ import re
 import shutil
 import tempfile
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from aiohttp import web
 
@@ -143,7 +143,34 @@ def _arzt_daten(daten):
     return {"name": name[:80], "praxis": str(daten.get("praxis") or "").strip()[:80], "email": email[:120],
             "telefon": str(daten.get("telefon") or "").strip()[:40],
             "anrede": str(daten.get("anrede") or "").strip()[:80],
-            "hinweis": str(daten.get("hinweis") or "").strip()[:300]}
+            "hinweis": str(daten.get("hinweis") or "").strip()[:300],
+            "vertretung_name": str(daten.get("vertretung_name") or "").strip()[:80],
+            "vertretung_email": _mail_pruefen(daten.get("vertretung_email")),
+            "vertretung_telefon": str(daten.get("vertretung_telefon") or "").strip()[:40]}
+
+
+def _mail_pruefen(wert):
+    wert = str(wert or "").strip()[:120]
+    if wert and not mail.ADRESSE.match(wert):
+        raise ValueError(f"Ungültige E-Mail-Adresse: {wert}")
+    return wert
+
+
+def _urlaube(daten):
+    """[{von, bis}] prüfen; leere Zeilen fallen weg."""
+    liste = []
+    for u in daten.get("urlaub") or []:
+        von, bis = str(u.get("von") or "").strip(), str(u.get("bis") or "").strip()
+        if not von and not bis:
+            continue
+        try:
+            dv, db_ = datetime.strptime(von, "%Y-%m-%d"), datetime.strptime(bis or von, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("Urlaub: bitte Von- und Bis-Datum wählen") from None
+        if db_ < dv:
+            raise ValueError("Urlaub: „bis“ liegt vor „von“")
+        liste.append({"von": dv.strftime("%Y-%m-%d"), "bis": db_.strftime("%Y-%m-%d")})
+    return sorted(liste, key=lambda u: u["von"])
 
 
 def _plan_daten(d, pers, daten):
@@ -440,10 +467,12 @@ def app_erstellen(d):
         pers = person(request)
         lage = d.rezept_lage(pers)
         meds = d.db.medikamente(pers, nur_aktive=True)
+        heute = d.jetzt().date().isoformat()
         aerzte = []
         for a in d.db.aerzte(pers):
-            l = lage.get(a["id"], {"faellig": [], "ausloeser": []})
-            aerzte.append({**a, "medikamente": [{"id": m["id"], "name": m["name"], "staerke": m["staerke"],
+            l = lage.get(a["id"], {"faellig": [], "ausloeser": [], "urlaub": {"modus": None}})
+            aerzte.append({**a, "urlaube": d.db.urlaube(a["id"], heute), "urlaub_jetzt": l["urlaub"],
+                           "medikamente": [{"id": m["id"], "name": m["name"], "staerke": m["staerke"],
                                                  "angefordert_am": m["angefordert_am"]}
                                                 for m in meds if m["arzt_id"] == a["id"]],
                            "faellig": [m["id"] for m in l["faellig"]],
@@ -453,7 +482,10 @@ def app_erstellen(d):
 
     @routes.post("/api/aerzte")
     async def arzt_neu(request):
-        aid = d.db.arzt_speichern(person(request), _arzt_daten(await request.json()))
+        daten = await request.json()
+        felder, urlaub = _arzt_daten(daten), _urlaube(daten)
+        aid = d.db.arzt_speichern(person(request), felder)
+        d.db.urlaube_setzen(aid, urlaub)
         return web.json_response({"ok": True, "id": aid})
 
     @routes.put("/api/aerzte/{aid}")
@@ -462,7 +494,10 @@ def app_erstellen(d):
         aid = int(request.match_info["aid"])
         if not d.db.arzt(aid, pers):
             raise web.HTTPNotFound()
-        d.db.arzt_speichern(pers, _arzt_daten(await request.json()), aid)
+        daten = await request.json()
+        felder, urlaub = _arzt_daten(daten), _urlaube(daten)
+        d.db.arzt_speichern(pers, felder, aid)
+        d.db.urlaube_setzen(aid, urlaub)
         return web.json_response({"ok": True})
 
     @routes.delete("/api/aerzte/{aid}")

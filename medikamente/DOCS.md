@@ -150,6 +150,13 @@ E-Mail-Adresse, kommt stattdessen eine Push-Nachricht zum Anrufen. Mit
 **📧 Rezept anfordern** geht es auch von Hand, mit Auswahl und Vorschau.
 Voraussetzung: SMTP-Server in der Add-on-Konfiguration.
 
+**Urlaub und Vertretung:** Beim Arzt lassen sich Urlaubszeiten (Praxis
+geschlossen) und eine Vertretung eintragen. Beginnt der Urlaub innerhalb der
+Vorlauf-Tage, wird schon jetzt alles angefordert, was bis Urlaubsende plus die
+eingestellte Reserve knapp würde – mit Begründung in der Mail. Während des
+Urlaubs geht die Anforderung an die Vertretung; ohne deren E-Mail kommt eine
+Push-Nachricht zum Anrufen (Vertretung bzw. Bereitschaftsdienst 116 117).
+
 **Master:** Der Eigentümer der Home-Assistant-Installation (der Benutzer, der
 HA eingerichtet hat) ist Master. Er sieht oben „👑 Ansicht von“ und kann damit
 jedes Profil öffnen und alles darin ändern – Medikamente, Plan, Vorrat,

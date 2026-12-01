@@ -1213,32 +1213,56 @@ class Dienst:
 
     # --- Rezepte beim Arzt anfordern -------------------------------------
 
+    def urlaub_lage(self, arzt, heute, vorab_tage):
+        """Urlaub des Arztes aus Sicht von heute.
+
+        modus „im_urlaub“: Praxis gerade zu → an die Vertretung.
+        modus „vorab“: Urlaub beginnt innerhalb von vorab_tage → jetzt schon für die ganze
+        Urlaubszeit anfordern (extra = Tage bis Urlaubsende, kommt auf die Grenzen drauf).
+        """
+        for u in self.db.urlaube(arzt["id"], heute.isoformat()):
+            von = datetime.strptime(u["von"], "%Y-%m-%d").date()
+            bis = datetime.strptime(u["bis"], "%Y-%m-%d").date()
+            if von <= heute <= bis:
+                return {"modus": "im_urlaub", "von": u["von"], "bis": u["bis"], "extra": 0}
+            if heute < von and (von - heute).days <= vorab_tage:
+                return {"modus": "vorab", "von": u["von"], "bis": u["bis"], "extra": (bis - heute).days + 1}
+        return {"modus": None, "extra": 0}
+
     def rezept_lage(self, pers, p=None):
         """Je Arzt: welche Medikamente knapp sind (lösen aus) und welche im Vorlauf liegen."""
         p = p or self.konfig(pers)
         ab, vorlauf = int(p["rezept_ab_tage"] or 7), int(p["rezept_vorlauf_tage"] or 10)
-        lage = {}
+        heute = self.jetzt().date()
+        urlaub = {a["id"]: self.urlaub_lage(a, heute, vorlauf) for a in self.db.aerzte(pers)}
+        lage = {aid: {"ausloeser": [], "faellig": [], "urlaub": u} for aid, u in urlaub.items()}
         for v in self.vorrat_uebersicht(pers):
             if v["vorrat"] is None:
                 continue
+            extra = urlaub.get(v.get("arzt_id"), {"extra": 0})["extra"]
             reicht = v["reichweite"]
             unter = ((v.get("mindestbestand") is not None and v["vorrat"] <= v["mindestbestand"])
-                     or (reicht is not None and reicht <= ab))
-            faellig = unter or (reicht is not None and reicht <= vorlauf)
+                     or (reicht is not None and reicht <= ab + extra))
+            faellig = unter or (reicht is not None and reicht <= vorlauf + extra)
             if not faellig and v.get("angefordert_am"):
                 # Vorrat wieder aufgefüllt → Anforderung erledigt
                 self.db.ausfuehren("UPDATE medikamente SET angefordert_am = NULL WHERE id = ?", v["id"])
                 v["angefordert_am"] = None
-            if v.get("arzt_id"):
-                eintrag = lage.setdefault(v["arzt_id"], {"ausloeser": [], "faellig": []})
+            if v.get("arzt_id") in lage:
+                eintrag = lage[v["arzt_id"]]
                 if faellig:
                     eintrag["faellig"].append({**v, "unter": unter})
                     if unter and not v.get("angefordert_am"):
                         eintrag["ausloeser"].append(v)
         return lage
 
-    def rezept_mail(self, p, arzt, meds):
-        """Betreff und Text der Rezeptanforderung."""
+    @staticmethod
+    def _datum(iso):
+        return datetime.strptime(iso, "%Y-%m-%d").strftime("%d.%m.%Y")
+
+    def rezept_mail(self, p, arzt, meds, urlaub=None):
+        """Betreff und Text der Rezeptanforderung (urlaub: Ergebnis von urlaub_lage)."""
+        urlaub = urlaub or {"modus": None}
         pzn = self.db.pzn_je_medikament(p["id"])
         name = f"{p['name']} {p.get('nachname') or ''}".strip()
         geb = ""
@@ -1260,8 +1284,20 @@ class Dienst:
             if m.get("leer_am"):
                 stand += f", reicht bis ca. {datetime.strptime(m['leer_am'], '%Y-%m-%d').strftime('%d.%m.%Y')}"
             zeilen.append("• " + ", ".join(teile) + f" ({stand})")
-        text = (f"{arzt['anrede'].strip() or 'Guten Tag'},\n\n"
-                "bitte stellen Sie mir für folgende Medikamente ein neues Rezept aus:\n\n"
+        if urlaub["modus"] == "im_urlaub":
+            anrede = "Guten Tag"
+            einleitung = (f"meine behandelnde Ärztin bzw. mein behandelnder Arzt, {arzt['name']}"
+                          + (f" ({arzt['praxis']})" if arzt.get("praxis") else "")
+                          + f", ist bis {self._datum(urlaub['bis'])} im Urlaub; Sie sind als Vertretung "
+                          "angegeben. Bitte stellen Sie mir für folgende Medikamente ein neues Rezept aus:\n\n")
+        else:
+            anrede = arzt["anrede"].strip() or "Guten Tag"
+            einleitung = "bitte stellen Sie mir für folgende Medikamente ein neues Rezept aus:\n\n"
+            if urlaub["modus"] == "vorab":
+                einleitung = (f"da Ihre Praxis vom {self._datum(urlaub['von'])} bis {self._datum(urlaub['bis'])} "
+                              "geschlossen ist, bitte ich schon jetzt um ein neues Rezept, damit der Vorrat über "
+                              "diese Zeit reicht – für folgende Medikamente:\n\n")
+        text = (f"{anrede},\n\n" + einleitung
                 + "\n".join(zeilen) + "\n\n"
                 + (arzt["hinweis"].strip() + "\n\n" if (arzt.get("hinweis") or "").strip() else "")
                 + "Vielen Dank!\n\nMit freundlichen Grüßen\n"
@@ -1277,7 +1313,8 @@ class Dienst:
         arzt = self.db.arzt(arzt_id, pers)
         if not arzt:
             raise ValueError("Arzt nicht gefunden")
-        lage = self.rezept_lage(pers, p).get(arzt_id, {"faellig": []})
+        lage = self.rezept_lage(pers, p).get(arzt_id, {"faellig": [], "urlaub": {"modus": None}})
+        urlaub = lage["urlaub"]
         alle = {v["id"]: v for v in self.vorrat_uebersicht(pers) if v.get("arzt_id") == arzt_id}
         if mids is None:
             meds = lage["faellig"]
@@ -1285,14 +1322,27 @@ class Dienst:
             meds = [alle[int(i)] for i in mids if int(i) in alle]
         if not meds:
             raise ValueError("Keine Medikamente ausgewählt")
-        betreff, text = self.rezept_mail(p, arzt, meds)
+        betreff, text = self.rezept_mail(p, arzt, meds, urlaub)
         empfaenger = arzt["email"].strip()
+        hinweis = ""
+        if urlaub["modus"] == "im_urlaub":
+            empfaenger = (arzt.get("vertretung_email") or "").strip()
+            hinweis = (f"{arzt['name']} ist bis {self._datum(urlaub['bis'])} im Urlaub – die Mail geht an die "
+                       f"Vertretung{' ' + arzt['vertretung_name'] if arzt.get('vertretung_name') else ''}.")
+        elif urlaub["modus"] == "vorab":
+            hinweis = (f"Urlaub der Praxis {self._datum(urlaub['von'])}–{self._datum(urlaub['bis'])}: "
+                       "es wird schon jetzt für die ganze Zeit angefordert.")
         if nur_vorschau:
-            return {"betreff": betreff, "text": text, "an": empfaenger,
+            return {"betreff": betreff, "text": text, "an": empfaenger, "hinweis": hinweis,
                     "kopie": p.get("eigene_email") or ""}
         jetzt = self.jetzt()
         liste = [f"{m['name']} {m['staerke'] or ''}".strip() for m in meds]
         if not empfaenger:
+            if urlaub["modus"] == "im_urlaub":
+                raise ValueError(f"{arzt['name']} ist im Urlaub und für die Vertretung ist keine "
+                                 "E-Mail-Adresse eingetragen – bitte anrufen"
+                                 + (f" ({arzt['vertretung_telefon']})" if arzt.get("vertretung_telefon")
+                                    else " oder den Bereitschaftsdienst 116 117"))
             raise ValueError(f"Für {arzt['name']} ist keine E-Mail-Adresse eingetragen")
         try:
             await mail.senden(self.o, [empfaenger], betreff, text,
@@ -1304,7 +1354,7 @@ class Dienst:
         self.db.angefordert([m["id"] for m in meds], self.text(jetzt))
         self.db.bestellung_merken(pers, arzt_id, self.text(jetzt), art, empfaenger, liste, True)
         _LOGGER.info("Rezept bei %s angefordert (%s): %s", arzt["name"], art, ", ".join(liste))
-        return {"an": empfaenger, "medikamente": liste}
+        return {"an": empfaenger, "medikamente": liste, "hinweis": hinweis}
 
     async def _rezepte_pruefen(self, p, jetzt):
         if not p.get("rezept_aktiv"):
@@ -1320,23 +1370,36 @@ class Dienst:
                 continue      # heute schon versucht (z. B. Mail-Fehler) – morgen wieder
             self.db.als_gesendet(schluessel, self.text(jetzt))
             arzt = self.db.arzt(arzt_id, p["id"])
+            urlaub = eintrag["urlaub"]
             meds = [m for m in eintrag["faellig"] if not m.get("angefordert_am")]
             liste = "\n".join(f"• {m['name']} {m['staerke'] or ''}".rstrip() for m in meds)
-            if not arzt["email"].strip():
+            kennung = f"medi_rezept_{p['id']}_{arzt_id}"
+            if urlaub["modus"] == "im_urlaub":
+                ziel_mail = (arzt.get("vertretung_email") or "").strip()
+                ziel_name = arzt.get("vertretung_name") or "Vertretung"
+                ziel_tel = arzt.get("vertretung_telefon") or ""
+                zusatz = f"{arzt['name']} im Urlaub bis {self._datum(urlaub['bis'])}\n"
+            else:
+                ziel_mail, ziel_name, ziel_tel = arzt["email"].strip(), arzt["name"], arzt["telefon"]
+                zusatz = (f"Praxis zu {self._datum(urlaub['von'])}–{self._datum(urlaub['bis'])}, darum schon jetzt.\n"
+                          if urlaub["modus"] == "vorab" else "")
+            if not ziel_mail:
                 self.db.angefordert([m["id"] for m in meds], self.text(jetzt))
-                await self.push(p["benachrichtigen"], f"📞 Rezept bei {arzt['name']} anfordern",
-                                (f"Tel. {arzt['telefon']}\n" if arzt["telefon"] else "") + liste,
-                                f"medi_rezept_{p['id']}_{arzt_id}", zeitkritisch=False)
+                tel = (f"Tel. {ziel_tel}" if ziel_tel else
+                       "Ärztlicher Bereitschaftsdienst 116 117" if urlaub["modus"] == "im_urlaub" else "")
+                titel = (f"📞 Rezept bei {ziel_name} anfordern" if urlaub["modus"] != "im_urlaub"
+                         or arzt.get("vertretung_name") else f"📞 Rezept anfordern – {arzt['name']} im Urlaub")
+                await self.push(p["benachrichtigen"], titel,
+                                zusatz + (tel + "\n" if tel else "") + liste, kennung, zeitkritisch=False)
                 continue
             try:
                 await self.rezept_anfordern(p["id"], arzt_id, [m["id"] for m in meds], "automatisch")
-                await self.push(p["benachrichtigen"], f"📧 Rezept bei {arzt['name']} angefordert",
-                                liste, f"medi_rezept_{p['id']}_{arzt_id}", zeitkritisch=False)
+                await self.push(p["benachrichtigen"], f"📧 Rezept bei {ziel_name} angefordert",
+                                zusatz + liste, kennung, zeitkritisch=False)
             except Exception as e:
-                _LOGGER.error("Rezeptanforderung an %s fehlgeschlagen: %s", arzt["name"], e)
-                await self.push(p["benachrichtigen"], f"⚠️ Rezeptanforderung an {arzt['name']} fehlgeschlagen",
-                                f"{e}\nBitte selbst anfordern:\n{liste}",
-                                f"medi_rezept_{p['id']}_{arzt_id}", zeitkritisch=False)
+                _LOGGER.error("Rezeptanforderung an %s fehlgeschlagen: %s", ziel_name, e)
+                await self.push(p["benachrichtigen"], f"⚠️ Rezeptanforderung an {ziel_name} fehlgeschlagen",
+                                f"{e}\nBitte selbst anfordern:\n{liste}", kennung, zeitkritisch=False)
 
     # --- Tagebuch-Abfrage -------------------------------------------------
 

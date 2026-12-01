@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.21.0
+- Ärzte: **Urlaubszeiten** (mehrere Zeiträume) und **Vertretung** (Name, E-Mail, Telefon)
+- Vor dem Urlaub (innerhalb der Vorlauf-Tage) wird schon für die ganze Urlaubszeit angefordert – die Mail nennt den Grund
+- Während des Urlaubs geht die Anforderung an die Vertretung; ohne deren E-Mail Push zum Anrufen (Vertretung bzw. Bereitschaftsdienst 116 117)
+
 ## 1.20.0
 - Einstellen → **E-Mail-Versand:** zeigt die SMTP-Einstellungen (ohne Passwort) und schickt eine Test-Mail; Fehler werden verständlich erklärt (Anmeldung, Port/Verschlüsselung, Servername …)
 

@@ -111,6 +111,13 @@ CREATE TABLE IF NOT EXISTS aerzte (     -- verschreibende Ärzte je Person
     hinweis TEXT NOT NULL DEFAULT ''   -- Zusatz in der Mail, z. B. „Bitte als E-Rezept“
 );
 
+CREATE TABLE IF NOT EXISTS arzt_urlaub (  -- Praxis geschlossen (von/bis einschließlich)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    arzt_id INTEGER NOT NULL,
+    von TEXT NOT NULL,                 -- JJJJ-MM-TT
+    bis TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bestellungen (   -- verschickte Rezeptanforderungen
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     person_id INTEGER NOT NULL,
@@ -165,6 +172,10 @@ class Datenbank:
                             ("angefordert_am", "TEXT")):  # Rezept angefordert, Antwort offen
             if spalte not in spalten:
                 self._con.execute(f"ALTER TABLE medikamente ADD COLUMN {spalte} {typ}")
+        spalten = {z["name"] for z in self._con.execute("PRAGMA table_info(aerzte)")}
+        for spalte in ("vertretung_name", "vertretung_email", "vertretung_telefon"):
+            if spalte not in spalten:
+                self._con.execute(f"ALTER TABLE aerzte ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
         self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
         self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
         self._schlaf_migrieren()
@@ -269,7 +280,22 @@ class Datenbank:
     FELDER_MEDIKAMENT = ("name", "staerke", "einheit", "vorrat", "packung",
                          "essen_vorher_min", "essen_nachher_min", "hinweis", "aktiv",
                          "arzt_id", "mindestbestand")
-    FELDER_ARZT = ("name", "praxis", "email", "telefon", "anrede", "hinweis")
+    FELDER_ARZT = ("name", "praxis", "email", "telefon", "anrede", "hinweis",
+                   "vertretung_name", "vertretung_email", "vertretung_telefon")
+
+    def urlaube(self, arzt_id, ab=None):
+        sql = "SELECT von, bis FROM arzt_urlaub WHERE arzt_id = ?"
+        werte = [arzt_id]
+        if ab:
+            sql += " AND bis >= ?"
+            werte.append(ab)
+        return self.alle(sql + " ORDER BY von", *werte)
+
+    def urlaube_setzen(self, arzt_id, liste):
+        self.ausfuehren("DELETE FROM arzt_urlaub WHERE arzt_id = ?", arzt_id)
+        for u in liste:
+            self.ausfuehren("INSERT INTO arzt_urlaub (arzt_id, von, bis) VALUES (?, ?, ?)",
+                            arzt_id, u["von"], u["bis"])
 
     # --- Ärzte ------------------------------------------------------------
     def aerzte(self, pers):
@@ -294,6 +320,7 @@ class Datenbank:
             raise ValueError("Arzt nicht gefunden")
         self.ausfuehren("UPDATE medikamente SET arzt_id = NULL WHERE arzt_id = ? AND person_id = ?",
                         aid, pers)
+        self.ausfuehren("DELETE FROM arzt_urlaub WHERE arzt_id = ?", aid)
         self.ausfuehren("DELETE FROM aerzte WHERE id = ? AND person_id = ?", aid, pers)
 
     def angefordert(self, mids, zeit):
@@ -538,6 +565,8 @@ class Datenbank:
         anzahl["bestellungen"] = self.ausfuehren("DELETE FROM bestellungen WHERE person_id = ?", pers)
         self.ausfuehren("UPDATE medikamente SET angefordert_am = NULL WHERE person_id = ?", pers)
         if alles:
+            self.ausfuehren("DELETE FROM arzt_urlaub WHERE arzt_id IN "
+                            "(SELECT id FROM aerzte WHERE person_id = ?)", pers)
             self.ausfuehren("DELETE FROM aerzte WHERE person_id = ?", pers)
             self.ausfuehren("DELETE FROM pzn WHERE person_id = ?", pers)
             anzahl["plan"] = self.ausfuehren(f"DELETE FROM plan WHERE id IN ({plan_ids})", pers)
