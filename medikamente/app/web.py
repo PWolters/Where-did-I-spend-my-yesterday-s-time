@@ -793,6 +793,36 @@ def app_erstellen(d):
 
     # --- Test der Erinnerungsstufen ---------------------------------------
 
+    @routes.get("/api/mailtest")
+    async def mail_stand(request):
+        person(request)
+        o = d.o
+        return web.json_response({"ok": True, "eingerichtet": mail.eingerichtet(o),
+                                  "server": o.get("smtp_server") or "", "port": o.get("smtp_port") or "",
+                                  "verschluesselung": o.get("smtp_verschluesselung") or "",
+                                  "benutzer": o.get("smtp_benutzer") or "",
+                                  "passwort": bool(o.get("smtp_passwort")),
+                                  "absender": o.get("absender") or ""})
+
+    @routes.post("/api/mailtest")
+    async def mail_testen(request):
+        pers = person(request)
+        an = str((await request.json()).get("an") or "").strip()
+        p = d.konfig(pers)
+        zeit = d.jetzt().strftime("%d.%m.%Y %H:%M")
+        try:
+            gesendet = await mail.senden(d.o, [an], "Test-Mail der Medikamenten-App",
+                                         f"Hallo {p['name']},\n\ndiese Test-Mail kam am {zeit} vom "
+                                         "Home-Assistant-Add-on „Medikamente“. Der E-Mail-Versand "
+                                         "funktioniert – Arztberichte, Medikationspläne und "
+                                         "Rezeptanforderungen können verschickt werden.\n")
+        except (ValueError, RuntimeError) as e:
+            raise ValueError(str(e)) from e
+        except Exception as e:
+            _LOGGER.warning("Test-Mail fehlgeschlagen: %r", e)
+            raise ValueError(mail.fehler_erklaeren(e)) from e
+        return web.json_response({"ok": True, "an": gesendet})
+
     @routes.post("/api/test")
     async def test(request):
         p = d.konfig(person(request))

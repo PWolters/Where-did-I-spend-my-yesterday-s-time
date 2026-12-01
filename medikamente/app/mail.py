@@ -73,3 +73,29 @@ async def senden(optionen, empfaenger, betreff, text, pdf=None, dateiname=None, 
                  antwort_an=None):
     return await asyncio.to_thread(_senden, optionen, empfaenger, betreff, text, pdf, dateiname,
                                    bcc, antwort_an)
+
+
+def fehler_erklaeren(e):
+    """Technische SMTP-Fehler in verständliche Hinweise übersetzen."""
+    import socket
+    text = str(e)
+    if isinstance(e, smtplib.SMTPAuthenticationError):
+        return ("Anmeldung abgelehnt – Benutzer oder Passwort stimmen nicht. Bei Gmail, GMX, Web.de, "
+                f"iCloud u. Ä. ist oft ein App-Passwort nötig. ({text})")
+    if isinstance(e, smtplib.SMTPSenderRefused):
+        return f"Absender abgelehnt – „absender“ muss zum Konto passen. ({text})"
+    if isinstance(e, smtplib.SMTPRecipientsRefused):
+        return f"Empfänger abgelehnt. ({text})"
+    if isinstance(e, ssl.SSLError):
+        return ("Verschlüsselung passt nicht zum Port – üblich sind 587 mit „starttls“ oder 465 mit „ssl“. "
+                f"({text})")
+    if isinstance(e, smtplib.SMTPServerDisconnected):
+        return ("Server hat die Verbindung getrennt – oft falsche Verschlüsselung zum Port "
+                f"(587 = starttls, 465 = ssl). ({text})")
+    if isinstance(e, smtplib.SMTPNotSupportedError):
+        return f"Der Server kann kein STARTTLS – Verschlüsselung „ssl“ oder „keine“ probieren. ({text})"
+    if isinstance(e, socket.gaierror):
+        return f"Servername nicht gefunden – „smtp_server“ prüfen. ({text})"
+    if isinstance(e, (ConnectionRefusedError, TimeoutError, socket.timeout)):
+        return f"Keine Verbindung zum Server – Servername und Port prüfen. ({text})"
+    return text

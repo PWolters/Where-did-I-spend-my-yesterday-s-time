@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.20.0
+- Einstellen → **E-Mail-Versand:** zeigt die SMTP-Einstellungen (ohne Passwort) und schickt eine Test-Mail; Fehler werden verständlich erklärt (Anmeldung, Port/Verschlüsselung, Servername …)
+
 ## 1.19.1
 - Medikationsplan: Kopf in einer Zeile – Name mit Geburtsdatum links, Datum rechtsbündig; Plan samt Fußnote passt auf Seite 1
 

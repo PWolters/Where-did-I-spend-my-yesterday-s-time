@@ -484,6 +484,15 @@
       <div id="eskListe" class="info" style="line-height:1.7"></div>
     </div>
     <div class="karte">
+      <h2>E-Mail-Versand</h2>
+      <div class="info" id="mtStand"></div>
+      <div style="display:flex;gap:8px;margin-top:10px;align-items:stretch">
+        <input type="email" id="mtAn" autocapitalize="off" placeholder="Empfänger der Test-Mail" style="flex:1">
+        <button class="gross" id="mtSenden" style="flex:none;width:auto;padding:0 16px">✉️ Testen</button>
+      </div>
+      <div class="meldung" id="mtMeldung"></div>
+    </div>
+    <div class="karte">
       <h2>Vorrat &amp; Tagebuch</h2>
       <div class="reihe">
         <label class="feld">Nachbestellen ab (Tage) <input type="number" min="0" max="60" id="vTage"></label>
@@ -959,6 +968,28 @@ async function ladeMedikamente() {
     await api("DELETE", `api/medikamente/${m.id}`); ladeMedikamente();
   });
 }
+// ---------------- E-Mail-Test ----------------
+async function mailStand() {
+  try {
+    const m = await api("GET", "api/mailtest");
+    $("mtStand").innerHTML = !m.eingerichtet
+      ? "⚠️ Noch kein SMTP-Server eingetragen – in Home Assistant unter Einstellungen → Add-ons → Medikamente → Konfiguration."
+      : `Server <b>${esc(m.server)}:${esc(String(m.port))}</b> (${esc(m.verschluesselung)}) · Benutzer ${esc(m.benutzer || "–")}` +
+        (m.benutzer ? ` · Passwort ${m.passwort ? "hinterlegt" : "<b>fehlt</b>"}` : "") + ` · Absender ${esc(m.absender || m.benutzer || "–")}` +
+        `<br>Geändert wird das in der Konfiguration des Add-ons; danach das Add-on neu starten und hier testen.`;
+    $("mtSenden").disabled = !m.eingerichtet;
+  } catch (e) { $("mtStand").textContent = e.message; }
+}
+$("mtSenden").onclick = async () => {
+  $("mtSenden").disabled = true;
+  melden("mtMeldung", "Sende …");
+  try {
+    const r = await api("POST", "api/mailtest", {an: $("mtAn").value.trim()});
+    melden("mtMeldung", `✅ Test-Mail an ${r.an} verschickt – bitte im Postfach (auch im Spam-Ordner) nachsehen.`);
+  } catch (e) { melden("mtMeldung", "❌ " + e.message, true); }
+  $("mtSenden").disabled = false;
+};
+
 // ---------------- Ärzte & Rezepte ----------------
 let aerzteDaten = [], rezeptFuer = null;
 function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ""; }
@@ -1466,6 +1497,8 @@ async function ladeEinstellungen() {
   $("eName").value = w.name || "";
   $("eNachname").value = w.nachname || ""; $("eGeburt").value = w.geburtsdatum || "";
   $("eMail").value = w.eigene_email || "";
+  if (!$("mtAn").value) $("mtAn").value = w.eigene_email || "";
+  mailStand();
   $("rAktiv").checked = !!w.rezept_aktiv; $("rAb").value = w.rezept_ab_tage; $("rVorlauf").value = w.rezept_vorlauf_tage;
   $("sKritisch").value = w.stufe_kritisch_minuten; $("sWiederholen").value = w.wiederholen_minuten;
   $("sTon").value = w.kritisch_ton || "default"; $("sLaut").value = w.kritisch_lautstaerke || 100; lautText();
