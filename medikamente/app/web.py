@@ -879,6 +879,10 @@ def app_erstellen(d):
             if not re.fullmatch(r"[\w .()+-]{1,120}", str(anfrage["kritisch_ton"])):
                 raise ValueError("Ton: bitte nur den Dateinamen")
             p["kritisch_ton"] = str(anfrage["kritisch_ton"]).strip()
+        if anfrage.get("erinnerung_ton"):
+            if not re.fullmatch(r"[\w .()+-]{1,120}", str(anfrage["erinnerung_ton"])):
+                raise ValueError("Ton: bitte nur den Dateinamen")
+            p["erinnerung_ton"] = str(anfrage["erinnerung_ton"]).strip()
         if anfrage.get("kritisch_lautstaerke"):
             p["kritisch_lautstaerke"] = int(anfrage["kritisch_lautstaerke"])
         if stufe == "whatsapp":

@@ -60,6 +60,7 @@ PERSON_STANDARD = {
     # Eskalation
     "vorab_erinnerung": True,
     "stufe_kritisch_minuten": 10,
+    "erinnerung_ton": "default",   # Ton der ersten (normalen) Erinnerung
     "kritisch_ton": "default",     # Tondatei der Companion-App, z. B. „US-EN-Alexa-…wav“
     "kritisch_lautstaerke": 100,   # Prozent
     "wiederholen_minuten": 10,
@@ -320,6 +321,9 @@ class Dienst:
         if int(neu.get("rezept_vorlauf_tage") or 10) < int(neu.get("rezept_ab_tage") or 7):
             raise ValueError("„Mit anfordern, was ausläuft in“ muss mindestens so lang sein wie „Anfordern ab“")
         neu["geburtsdatum"] = bmp.geburtsdatum_pruefen(neu.get("geburtsdatum"))
+        neu["erinnerung_ton"] = neu.get("erinnerung_ton") or "default"
+        if not re.fullmatch(r"[\w .()+-]{1,120}", neu["erinnerung_ton"]):
+            raise ValueError("Ton: bitte nur den Dateinamen, z. B. default")
         neu["kritisch_ton"] = neu.get("kritisch_ton") or "default"
         if not re.fullmatch(r"[\w .()+-]{1,120}", neu["kritisch_ton"]):
             raise ValueError("Ton: bitte nur den Dateinamen, z. B. default oder Alarm.caf")
@@ -518,10 +522,11 @@ class Dienst:
     @staticmethod
     def _ton(p):
         return {"ton": p.get("kritisch_ton") or "default",
-                "lautstaerke": p.get("kritisch_lautstaerke") or 100}
+                "lautstaerke": p.get("kritisch_lautstaerke") or 100,
+                "hinweiston": p.get("erinnerung_ton") or "default"}
 
     async def push(self, ziel, titel, text, tag, aktionen=None, kritisch=False,
-                   zeitkritisch=True, ton="default", lautstaerke=100):
+                   zeitkritisch=True, ton="default", lautstaerke=100, hinweiston="default"):
         if not ziel:
             _LOGGER.warning("Keine Mitteilung gesendet – kein Benachrichtigungsdienst gewählt (%s)",
                             titel)
@@ -538,9 +543,13 @@ class Dienst:
             daten["priority"] = "high"
             daten["channel"] = "alarm_stream"
         elif zeitkritisch:
-            daten["push"] = {"interruption-level": "time-sensitive"}
+            # Mit Ton: ohne „sound“ stellt iOS die Mitteilung lautlos zu – dann klingelt weder
+            # das iPhone noch tippt die Apple Watch an.
+            daten["push"] = {"sound": hinweiston or "default", "interruption-level": "time-sensitive"}
             daten["ttl"] = 0
             daten["priority"] = "high"
+        else:
+            daten["push"] = {"sound": "default"}
         return await self.ha.dienst_sicher("notify", self._notify_dienst(ziel),
                                            {"title": titel, "message": text, "data": daten})
 
@@ -579,7 +588,8 @@ class Dienst:
         text = self._erinnerungstext(zeilen)
         tag = f"medi_{p['id']}_{geplant}"
         if nr == 1:
-            await self.push(p["benachrichtigen"], titel, text, tag, self._aktionen(p, geplant))
+            await self.push(p["benachrichtigen"], titel, text, tag, self._aktionen(p, geplant),
+                            **self._ton(p))
         elif nr == 2:
             await self.push(p["benachrichtigen"], titel, "Noch nicht bestätigt!\n" + text, tag,
                             self._aktionen(p, geplant), kritisch=True, **self._ton(p))

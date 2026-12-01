@@ -440,6 +440,12 @@
         <label class="feld">Kritischer Push nach <input type="number" min="0" max="240" id="sKritisch"></label>
         <label class="feld">Wiederholen alle <input type="number" min="0" max="120" id="sWiederholen"></label>
       </div>
+      <label class="feld">Ton der ersten Erinnerung
+        <input type="text" id="sTon1" list="tonListe" placeholder="default" autocapitalize="off" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="reihe" style="justify-content:flex-end;margin-top:-4px">
+        <button class="klein" id="sTon1Test" style="flex:none;width:auto">▶ Ausprobieren</button>
+      </div>
       <label class="feld">Ton beim kritischen Push
         <input type="text" id="sTon" list="tonListe" placeholder="default" autocapitalize="off" autocomplete="off" spellcheck="false">
       </label>
@@ -1554,6 +1560,7 @@ async function ladeEinstellungen() {
   mailStand();
   $("rAktiv").checked = !!w.rezept_aktiv; $("rAb").value = w.rezept_ab_tage; $("rVorlauf").value = w.rezept_vorlauf_tage;
   $("sKritisch").value = w.stufe_kritisch_minuten; $("sWiederholen").value = w.wiederholen_minuten;
+  $("sTon1").value = w.erinnerung_ton || "default";
   $("sTon").value = w.kritisch_ton || "default"; $("sLaut").value = w.kritisch_lautstaerke || 100; lautText();
   $("sDurchsage").value = w.stufe_durchsage_minuten; $("sKontakte").value = w.stufe_kontakte_minuten;
   $("sNurZuhause").checked = !!w.durchsage_nur_zuhause; $("sVorab").checked = !!w.vorab_erinnerung;
@@ -1708,6 +1715,7 @@ $("eSpeichern").onclick = async () => {
       eigene_email: $("eMail").value.trim(), rezept_aktiv: $("rAktiv").checked,
       rezept_ab_tage: $("rAb").value, rezept_vorlauf_tage: $("rVorlauf").value,
       stufe_kritisch_minuten: $("sKritisch").value, wiederholen_minuten: $("sWiederholen").value,
+      erinnerung_ton: $("sTon1").value.trim() || "default",
       kritisch_ton: $("sTon").value.trim() || "default", kritisch_lautstaerke: $("sLaut").value,
       stufe_durchsage_minuten: $("sDurchsage").value, stufe_kontakte_minuten: $("sKontakte").value,
       durchsage_nur_zuhause: $("sNurZuhause").checked, vorab_erinnerung: $("sVorab").checked,
@@ -1812,6 +1820,12 @@ $("pdfMailSenden").onclick = async () => {
 $("pdfZu").onclick = () => { $("pdfAnsicht").hidden = true; $("pdfSeiten").innerHTML = ""; $("pdfMail").hidden = true; };
 function lautText() { $("sLautText").textContent = $("sLaut").value + " %"; }
 $("sLaut").oninput = lautText;
+$("sTon1Test").onclick = async () => {
+  try {
+    await api("POST", "api/test", {stufe: 1, erinnerung_ton: $("sTon1").value.trim() || "default"});
+    melden("tonMeldung", "Erste Erinnerung als Test gesendet – sperr das iPhone vorher, dann kommt sie auch auf der Watch.");
+  } catch (e) { melden("tonMeldung", e.message, true); }
+};
 $("sTonTest").onclick = async () => {
   try {
     const j = await api("POST", "api/test", {stufe: 2, kritisch_ton: $("sTon").value.trim() || "default",

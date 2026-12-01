@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.0
+- Erste Erinnerung (und alle anderen Mitteilungen) jetzt **mit Ton** – vorher kamen sie auf dem iPhone lautlos und tippten die Apple Watch nicht an
+- Eigener Ton für die erste Erinnerung (Einstellen → Eskalation), mit „▶ Ausprobieren“
+
 ## 1.22.0
 - **Test-Rezeptanforderung:** Einstellen → E-Mail-Versand schickt je Arzt die Mail an die eigene Adresse, genau so wie beim Arzt (mit „TEST“ im Betreff und Hinweis, wohin sie ginge); beim manuellen Anfordern zusätzlich „🧪 Test an mich“. Es wird nichts angefordert
 
