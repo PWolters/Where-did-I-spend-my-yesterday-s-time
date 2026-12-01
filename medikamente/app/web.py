@@ -128,7 +128,22 @@ def _medikament_daten(daten):
         "essen_vorher_min": int(_zahl(daten.get("essen_vorher_min") or 0, "Abstand nach der Mahlzeit", 0, 240)),
         "essen_nachher_min": int(_zahl(daten.get("essen_nachher_min") or 0, "Abstand vor der Mahlzeit", 0, 240)),
         "hinweis": str(daten.get("hinweis") or "").strip()[:200],
+        "arzt_id": int(daten["arzt_id"]) if str(daten.get("arzt_id") or "").strip() else None,
+        "mindestbestand": _zahl(daten.get("mindestbestand"), "Mindestbestand", 0, 100000, leer_erlaubt=True),
     }
+
+
+def _arzt_daten(daten):
+    name = str(daten.get("name") or "").strip()
+    if not name:
+        raise ValueError("Name des Arztes fehlt")
+    email = str(daten.get("email") or "").strip()
+    if email and not mail.ADRESSE.match(email):
+        raise ValueError(f"Ungültige E-Mail-Adresse: {email}")
+    return {"name": name[:80], "praxis": str(daten.get("praxis") or "").strip()[:80], "email": email[:120],
+            "telefon": str(daten.get("telefon") or "").strip()[:40],
+            "anrede": str(daten.get("anrede") or "").strip()[:80],
+            "hinweis": str(daten.get("hinweis") or "").strip()[:300]}
 
 
 def _plan_daten(d, pers, daten):
@@ -389,6 +404,8 @@ def app_erstellen(d):
         pzn = str(daten.get("pzn") or "").strip()
         if pzn and not barcode.pzn_gueltig(pzn):
             raise ValueError("Ungültige PZN")
+        if felder["arzt_id"] and not d.db.arzt(felder["arzt_id"], pers):
+            raise ValueError("Arzt nicht gefunden")
         mid = d.db.medikament_speichern(pers, felder)
         if pzn:
             d.db.pzn_zuordnen(pers, pzn, mid, felder["packung"])
@@ -405,6 +422,8 @@ def app_erstellen(d):
         felder = _medikament_daten(daten)
         if "aktiv" in daten:
             felder["aktiv"] = 1 if daten["aktiv"] else 0
+        if felder["arzt_id"] and not d.db.arzt(felder["arzt_id"], pers):
+            raise ValueError("Arzt nicht gefunden")
         d.db.medikament_speichern(pers, felder, mid)
         await d.sensoren(erzwingen=True)
         return web.json_response({"ok": True})
@@ -413,6 +432,52 @@ def app_erstellen(d):
     async def medikament_loeschen(request):
         ergebnis = d.db.medikament_loeschen(person(request), int(request.match_info["mid"]))
         return web.json_response({"ok": True, "ergebnis": ergebnis})
+
+    # --- Ärzte und Rezeptanforderungen ----------------------------------
+
+    @routes.get("/api/aerzte")
+    async def aerzte_liste(request):
+        pers = person(request)
+        lage = d.rezept_lage(pers)
+        meds = d.db.medikamente(pers, nur_aktive=True)
+        aerzte = []
+        for a in d.db.aerzte(pers):
+            l = lage.get(a["id"], {"faellig": [], "ausloeser": []})
+            aerzte.append({**a, "medikamente": [{"id": m["id"], "name": m["name"], "staerke": m["staerke"],
+                                                 "angefordert_am": m["angefordert_am"]}
+                                                for m in meds if m["arzt_id"] == a["id"]],
+                           "faellig": [m["id"] for m in l["faellig"]],
+                           "ausloeser": [m["id"] for m in l["ausloeser"]]})
+        return web.json_response({"ok": True, "aerzte": aerzte, "bestellungen": d.db.bestellungen(pers),
+                                  "mail": mail.eingerichtet(d.o)})
+
+    @routes.post("/api/aerzte")
+    async def arzt_neu(request):
+        aid = d.db.arzt_speichern(person(request), _arzt_daten(await request.json()))
+        return web.json_response({"ok": True, "id": aid})
+
+    @routes.put("/api/aerzte/{aid}")
+    async def arzt_aendern(request):
+        pers = person(request)
+        aid = int(request.match_info["aid"])
+        if not d.db.arzt(aid, pers):
+            raise web.HTTPNotFound()
+        d.db.arzt_speichern(pers, _arzt_daten(await request.json()), aid)
+        return web.json_response({"ok": True})
+
+    @routes.delete("/api/aerzte/{aid}")
+    async def arzt_entfernen(request):
+        d.db.arzt_loeschen(person(request), int(request.match_info["aid"]))
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/aerzte/{aid}/anfordern")
+    async def rezept_anfordern(request):
+        pers = person(request)
+        daten = await request.json()
+        ergebnis = await d.rezept_anfordern(pers, int(request.match_info["aid"]), daten.get("medikamente"),
+                                            "manuell", nur_vorschau=bool(daten.get("vorschau")))
+        await d.sensoren(erzwingen=True)
+        return web.json_response({"ok": True, **ergebnis})
 
     # --- Foto der Tablette / Kapsel --------------------------------------
 

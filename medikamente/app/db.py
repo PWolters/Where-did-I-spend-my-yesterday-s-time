@@ -100,6 +100,29 @@ CREATE TABLE IF NOT EXISTS pzn (        -- gescannte Packungen → Medikament
     PRIMARY KEY (pzn, person_id)
 );
 
+CREATE TABLE IF NOT EXISTS aerzte (     -- verschreibende Ärzte je Person
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    name TEXT NOT NULL,                -- z. B. Dr. med. Anna Schmitz
+    praxis TEXT NOT NULL DEFAULT '',   -- Praxis / Fachrichtung
+    email TEXT NOT NULL DEFAULT '',
+    telefon TEXT NOT NULL DEFAULT '',
+    anrede TEXT NOT NULL DEFAULT '',   -- Briefanrede, leer = „Guten Tag,“
+    hinweis TEXT NOT NULL DEFAULT ''   -- Zusatz in der Mail, z. B. „Bitte als E-Rezept“
+);
+
+CREATE TABLE IF NOT EXISTS bestellungen (   -- verschickte Rezeptanforderungen
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    arzt_id INTEGER,
+    zeit TEXT NOT NULL,
+    art TEXT NOT NULL,                 -- automatisch | manuell
+    empfaenger TEXT NOT NULL DEFAULT '',
+    medikamente TEXT NOT NULL,         -- JSON-Liste
+    ok INTEGER NOT NULL DEFAULT 1,
+    meldung TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS gesendet (   -- verhindert doppelte Mitteilungen
     schluessel TEXT PRIMARY KEY,
     zeit TEXT NOT NULL
@@ -135,8 +158,13 @@ class Datenbank:
             spalten = {z["name"] for z in self._con.execute(f"PRAGMA table_info({tabelle})")}
             if "person_id" not in spalten:
                 self._con.execute(f"ALTER TABLE {tabelle} ADD COLUMN person_id INTEGER")
-        if "foto" not in {z["name"] for z in self._con.execute("PRAGMA table_info(medikamente)")}:
-            self._con.execute("ALTER TABLE medikamente ADD COLUMN foto TEXT")   # Version des Fotos
+        spalten = {z["name"] for z in self._con.execute("PRAGMA table_info(medikamente)")}
+        for spalte, typ in (("foto", "TEXT"),            # Version des Fotos
+                            ("arzt_id", "INTEGER"),      # wer verschreibt
+                            ("mindestbestand", "REAL"),  # Stück; leer = nur nach Reichweite
+                            ("angefordert_am", "TEXT")):  # Rezept angefordert, Antwort offen
+            if spalte not in spalten:
+                self._con.execute(f"ALTER TABLE medikamente ADD COLUMN {spalte} {typ}")
         self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
         self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
         self._schlaf_migrieren()
@@ -239,7 +267,52 @@ class Datenbank:
         return self.eine("SELECT * FROM medikamente WHERE id = ? AND person_id = ?", mid, pers)
 
     FELDER_MEDIKAMENT = ("name", "staerke", "einheit", "vorrat", "packung",
-                         "essen_vorher_min", "essen_nachher_min", "hinweis", "aktiv")
+                         "essen_vorher_min", "essen_nachher_min", "hinweis", "aktiv",
+                         "arzt_id", "mindestbestand")
+    FELDER_ARZT = ("name", "praxis", "email", "telefon", "anrede", "hinweis")
+
+    # --- Ärzte ------------------------------------------------------------
+    def aerzte(self, pers):
+        return self.alle("SELECT * FROM aerzte WHERE person_id = ? ORDER BY name", pers)
+
+    def arzt(self, aid, pers):
+        return self.eine("SELECT * FROM aerzte WHERE id = ? AND person_id = ?", aid, pers)
+
+    def arzt_speichern(self, pers, daten, aid=None):
+        felder = {k: daten[k] for k in self.FELDER_ARZT if k in daten}
+        if aid:
+            zuweisung = ", ".join(f"{k} = ?" for k in felder)
+            self.ausfuehren(f"UPDATE aerzte SET {zuweisung} WHERE id = ? AND person_id = ?",
+                            *felder.values(), aid, pers)
+            return aid
+        felder["person_id"] = pers
+        return self.ausfuehren(f"INSERT INTO aerzte ({', '.join(felder)}) VALUES "
+                               f"({', '.join('?' for _ in felder)})", *felder.values())
+
+    def arzt_loeschen(self, pers, aid):
+        if not self.arzt(aid, pers):
+            raise ValueError("Arzt nicht gefunden")
+        self.ausfuehren("UPDATE medikamente SET arzt_id = NULL WHERE arzt_id = ? AND person_id = ?",
+                        aid, pers)
+        self.ausfuehren("DELETE FROM aerzte WHERE id = ? AND person_id = ?", aid, pers)
+
+    def angefordert(self, mids, zeit):
+        for mid in mids:
+            self.ausfuehren("UPDATE medikamente SET angefordert_am = ? WHERE id = ?", zeit, mid)
+
+    def bestellung_merken(self, pers, arzt_id, zeit, art, empfaenger, medikamente, ok, meldung=""):
+        return self.ausfuehren(
+            "INSERT INTO bestellungen (person_id, arzt_id, zeit, art, empfaenger, medikamente, ok, meldung) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", pers, arzt_id, zeit, art, empfaenger,
+            json.dumps(medikamente, ensure_ascii=False), 1 if ok else 0, meldung[:300])
+
+    def bestellungen(self, pers, anzahl=10):
+        zeilen = self.alle("SELECT b.*, a.name AS arzt FROM bestellungen b LEFT JOIN aerzte a "
+                           "ON a.id = b.arzt_id WHERE b.person_id = ? ORDER BY b.zeit DESC LIMIT ?",
+                           pers, anzahl)
+        for z in zeilen:
+            z["medikamente"] = json.loads(z["medikamente"])
+        return zeilen
 
     def medikament_speichern(self, pers, daten, mid=None):
         felder = {k: daten[k] for k in self.FELDER_MEDIKAMENT if k in daten}
@@ -462,7 +535,10 @@ class Datenbank:
         self.ausfuehren("DELETE FROM gesendet WHERE schluessel LIKE ?", f"p{pers}_%")
         plan_ids = "SELECT p.id FROM plan p JOIN medikamente m ON m.id = p.medikament_id " \
                    "WHERE m.person_id = ?"
+        anzahl["bestellungen"] = self.ausfuehren("DELETE FROM bestellungen WHERE person_id = ?", pers)
+        self.ausfuehren("UPDATE medikamente SET angefordert_am = NULL WHERE person_id = ?", pers)
         if alles:
+            self.ausfuehren("DELETE FROM aerzte WHERE person_id = ?", pers)
             self.ausfuehren("DELETE FROM pzn WHERE person_id = ?", pers)
             anzahl["plan"] = self.ausfuehren(f"DELETE FROM plan WHERE id IN ({plan_ids})", pers)
             for m in self.alle("SELECT id FROM medikamente WHERE person_id = ? AND foto IS NOT NULL", pers):

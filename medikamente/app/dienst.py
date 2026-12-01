@@ -11,6 +11,7 @@ import os
 import re
 
 import bmp
+import mail
 from datetime import datetime, timedelta
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -39,6 +40,11 @@ PERSON_STANDARD = {
     # Für den Code auf dem Medikationsplan (Format bundeseinheitlicher Medikationsplan)
     "nachname": "",
     "geburtsdatum": "",            # JJJJ-MM-TT
+    "eigene_email": "",            # Kopie der Rezeptanforderungen, Antworten der Praxis gehen hierhin
+    # Rezepte beim Arzt anfordern (E-Mail)
+    "rezept_aktiv": True,
+    "rezept_ab_tage": 7,           # auslösen, wenn ein Medikament nur noch so lange reicht …
+    "rezept_vorlauf_tage": 10,     # … und dann alles mit anfordern, was in so vielen Tagen ausläuft
     # Ziele
     "benachrichtigen": "",
     "person": "",                  # person-Entität für „Durchsage nur zu Hause“
@@ -77,7 +83,7 @@ PERSON_STANDARD = {
 # Zahlenbereiche der Einstellungen
 BEREICHE = {
     "whatsapp_ich_stufe": (0, 2), "stufe_kritisch_minuten": (0, 240),
-    "kritisch_lautstaerke": (10, 100),
+    "kritisch_lautstaerke": (10, 100), "rezept_ab_tage": (1, 60), "rezept_vorlauf_tage": (1, 90),
     "wiederholen_minuten": (0, 120), "stufe_durchsage_minuten": (0, 240),
     "stufe_anruf_minuten": (0, 240), "stufe_kontakte_minuten": (0, 240),
     "verpasst_nach_minuten": (15, 720), "schlummern_minuten": (1, 120),
@@ -307,6 +313,12 @@ class Dienst:
             else:
                 neu[k] = str(wert or "").strip()
         neu["nachname"] = str(neu.get("nachname") or "").strip()[:45]
+        neu["eigene_email"] = str(neu.get("eigene_email") or "").strip()[:120]
+        if neu["eigene_email"] and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", neu["eigene_email"]):
+            raise ValueError("Eigene E-Mail-Adresse ist ungültig")
+        neu["rezept_aktiv"] = bool(neu.get("rezept_aktiv"))
+        if int(neu.get("rezept_vorlauf_tage") or 10) < int(neu.get("rezept_ab_tage") or 7):
+            raise ValueError("„Mit anfordern, was ausläuft in“ muss mindestens so lang sein wie „Anfordern ab“")
         neu["geburtsdatum"] = bmp.geburtsdatum_pruefen(neu.get("geburtsdatum"))
         neu["kritisch_ton"] = neu.get("kritisch_ton") or "default"
         if not re.fullmatch(r"[\w .()+-]{1,120}", neu["kritisch_ton"]):
@@ -794,6 +806,7 @@ class Dienst:
 
         for p in konfig.values():
             await self._vorrat_pruefen(p, jetzt)
+            await self._rezepte_pruefen(p, jetzt)
             await self._tagebuch_abfragen(p, jetzt)
         if jetzt.hour == 3 and jetzt.minute == 0:
             self.db.aufraeumen(self.text(jetzt - timedelta(days=14)))
@@ -1197,6 +1210,133 @@ class Dienst:
             "person": p["name"],
             "medikamente": [{"name": v["name"], "vorrat": v["vorrat"],
                              "reichweite_tage": v["reichweite"]} for v in knapp]})
+
+    # --- Rezepte beim Arzt anfordern -------------------------------------
+
+    def rezept_lage(self, pers, p=None):
+        """Je Arzt: welche Medikamente knapp sind (lösen aus) und welche im Vorlauf liegen."""
+        p = p or self.konfig(pers)
+        ab, vorlauf = int(p["rezept_ab_tage"] or 7), int(p["rezept_vorlauf_tage"] or 10)
+        lage = {}
+        for v in self.vorrat_uebersicht(pers):
+            if v["vorrat"] is None:
+                continue
+            reicht = v["reichweite"]
+            unter = ((v.get("mindestbestand") is not None and v["vorrat"] <= v["mindestbestand"])
+                     or (reicht is not None and reicht <= ab))
+            faellig = unter or (reicht is not None and reicht <= vorlauf)
+            if not faellig and v.get("angefordert_am"):
+                # Vorrat wieder aufgefüllt → Anforderung erledigt
+                self.db.ausfuehren("UPDATE medikamente SET angefordert_am = NULL WHERE id = ?", v["id"])
+                v["angefordert_am"] = None
+            if v.get("arzt_id"):
+                eintrag = lage.setdefault(v["arzt_id"], {"ausloeser": [], "faellig": []})
+                if faellig:
+                    eintrag["faellig"].append({**v, "unter": unter})
+                    if unter and not v.get("angefordert_am"):
+                        eintrag["ausloeser"].append(v)
+        return lage
+
+    def rezept_mail(self, p, arzt, meds):
+        """Betreff und Text der Rezeptanforderung."""
+        pzn = self.db.pzn_je_medikament(p["id"])
+        name = f"{p['name']} {p.get('nachname') or ''}".strip()
+        geb = ""
+        if p.get("geburtsdatum"):
+            geb = datetime.strptime(p["geburtsdatum"], "%Y-%m-%d").strftime("%d.%m.%Y")
+        betreff = f"Rezeptanforderung – {name}" + (f", geb. {geb}" if geb else "")
+        zeilen = []
+        for m in meds:
+            teile = [f"{m['name']} {m['staerke'] or ''}".strip()]
+            packung = m.get("packung")
+            codes = pzn.get(m["id"]) or []
+            if codes and codes[0].get("packung"):
+                packung = codes[0]["packung"]
+            teile.append(f"{einheit_plural(m['einheit'], 2)}"
+                         + (f", {zahl(packung)} Stück" if packung else ""))
+            if codes:
+                teile.append(f"PZN {codes[0]['pzn']}")
+            stand = f"noch {zahl(m['vorrat'])} {einheit_plural(m['einheit'], m['vorrat'])}"
+            if m.get("leer_am"):
+                stand += f", reicht bis ca. {datetime.strptime(m['leer_am'], '%Y-%m-%d').strftime('%d.%m.%Y')}"
+            zeilen.append("• " + ", ".join(teile) + f" ({stand})")
+        text = (f"{arzt['anrede'].strip() or 'Guten Tag'},\n\n"
+                "bitte stellen Sie mir für folgende Medikamente ein neues Rezept aus:\n\n"
+                + "\n".join(zeilen) + "\n\n"
+                + (arzt["hinweis"].strip() + "\n\n" if (arzt.get("hinweis") or "").strip() else "")
+                + "Vielen Dank!\n\nMit freundlichen Grüßen\n"
+                + name + (f"\ngeb. {geb}" if geb else "")
+                + (f"\n{p['eigene_email']}" if p.get("eigene_email") else "")
+                + "\n\n–\nDiese Anforderung wurde von meiner Medikamenten-App (Home Assistant) "
+                  "aus dem aktuellen Vorrat erstellt.")
+        return betreff, text
+
+    async def rezept_anfordern(self, pers, arzt_id, mids=None, art="manuell", nur_vorschau=False):
+        """Rezept per Mail anfordern. mids=None → alle fälligen Medikamente dieses Arztes."""
+        p = self.konfig(pers)
+        arzt = self.db.arzt(arzt_id, pers)
+        if not arzt:
+            raise ValueError("Arzt nicht gefunden")
+        lage = self.rezept_lage(pers, p).get(arzt_id, {"faellig": []})
+        alle = {v["id"]: v for v in self.vorrat_uebersicht(pers) if v.get("arzt_id") == arzt_id}
+        if mids is None:
+            meds = lage["faellig"]
+        else:
+            meds = [alle[int(i)] for i in mids if int(i) in alle]
+        if not meds:
+            raise ValueError("Keine Medikamente ausgewählt")
+        betreff, text = self.rezept_mail(p, arzt, meds)
+        empfaenger = arzt["email"].strip()
+        if nur_vorschau:
+            return {"betreff": betreff, "text": text, "an": empfaenger,
+                    "kopie": p.get("eigene_email") or ""}
+        jetzt = self.jetzt()
+        liste = [f"{m['name']} {m['staerke'] or ''}".strip() for m in meds]
+        if not empfaenger:
+            raise ValueError(f"Für {arzt['name']} ist keine E-Mail-Adresse eingetragen")
+        try:
+            await mail.senden(self.o, [empfaenger], betreff, text,
+                              bcc=[p["eigene_email"]] if p.get("eigene_email") else None,
+                              antwort_an=p.get("eigene_email") or None)
+        except Exception as e:
+            self.db.bestellung_merken(pers, arzt_id, self.text(jetzt), art, empfaenger, liste, False, str(e))
+            raise
+        self.db.angefordert([m["id"] for m in meds], self.text(jetzt))
+        self.db.bestellung_merken(pers, arzt_id, self.text(jetzt), art, empfaenger, liste, True)
+        _LOGGER.info("Rezept bei %s angefordert (%s): %s", arzt["name"], art, ", ".join(liste))
+        return {"an": empfaenger, "medikamente": liste}
+
+    async def _rezepte_pruefen(self, p, jetzt):
+        if not p.get("rezept_aktiv"):
+            return
+        uhrzeit = p["vorrat_uhrzeit"] or "09:00"
+        if not (uhrzeit <= jetzt.strftime("%H:%M") <= "20:00"):
+            return
+        for arzt_id, eintrag in self.rezept_lage(p["id"], p).items():
+            if not eintrag["ausloeser"]:
+                continue
+            schluessel = f"p{p['id']}_rezept_{arzt_id}_{jetzt.date().isoformat()}"
+            if self.db.schon_gesendet(schluessel):
+                continue      # heute schon versucht (z. B. Mail-Fehler) – morgen wieder
+            self.db.als_gesendet(schluessel, self.text(jetzt))
+            arzt = self.db.arzt(arzt_id, p["id"])
+            meds = [m for m in eintrag["faellig"] if not m.get("angefordert_am")]
+            liste = "\n".join(f"• {m['name']} {m['staerke'] or ''}".rstrip() for m in meds)
+            if not arzt["email"].strip():
+                self.db.angefordert([m["id"] for m in meds], self.text(jetzt))
+                await self.push(p["benachrichtigen"], f"📞 Rezept bei {arzt['name']} anfordern",
+                                (f"Tel. {arzt['telefon']}\n" if arzt["telefon"] else "") + liste,
+                                f"medi_rezept_{p['id']}_{arzt_id}", zeitkritisch=False)
+                continue
+            try:
+                await self.rezept_anfordern(p["id"], arzt_id, [m["id"] for m in meds], "automatisch")
+                await self.push(p["benachrichtigen"], f"📧 Rezept bei {arzt['name']} angefordert",
+                                liste, f"medi_rezept_{p['id']}_{arzt_id}", zeitkritisch=False)
+            except Exception as e:
+                _LOGGER.error("Rezeptanforderung an %s fehlgeschlagen: %s", arzt["name"], e)
+                await self.push(p["benachrichtigen"], f"⚠️ Rezeptanforderung an {arzt['name']} fehlgeschlagen",
+                                f"{e}\nBitte selbst anfordern:\n{liste}",
+                                f"medi_rezept_{p['id']}_{arzt_id}", zeitkritisch=False)
 
     # --- Tagebuch-Abfrage -------------------------------------------------
 

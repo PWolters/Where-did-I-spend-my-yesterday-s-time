@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.19.0
+- **Ärzte-Stamm** (Vorrat → Ärzte & Rezepte): Name, Praxis, E-Mail, Telefon, Anrede, Zusatztext; Medikamente bekommen „Verschreibt“ und optional einen Mindestbestand
+- **Automatische Rezeptanforderung per E-Mail:** Reicht ein Medikament nur noch X Tage (Standard 7) oder liegt unter dem Mindestbestand, geht eine Mail an den verschreibenden Arzt – mit allen seinen Medikamenten, die in Y Tagen (Standard 10) auslaufen. Kopie an die eigene Adresse, Push-Bestätigung; Arzt ohne E-Mail → Push zum Anrufen
+- Rezept auch von Hand anfordern, mit Auswahl und Vorschau der Mail; Liste der letzten Anforderungen
+
 ## 1.18.0
 - **Master:** Der Eigentümer der Home-Assistant-Installation kann oben über „👑 Ansicht von“ jedes Profil öffnen und alles darin ändern; alle anderen sehen weiterhin nur ihr eigenes
 - Medikationsplan: Summen je Medikament (Spalte „Summe“), je Uhrzeit (Zeile unten) und Gesamtsumme der Stück am Tag in der Ecke

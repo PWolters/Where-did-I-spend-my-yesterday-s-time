@@ -135,6 +135,21 @@ kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzei
 nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
 Ablauf der Zeit kommt **Essen wieder möglich**.
 
+**Ärzte und Rezepte:** Unter *Vorrat → Ärzte & Rezepte* die Ärzte anlegen
+(E-Mail-Adresse für Rezeptanforderungen, Telefon, Anrede, Zusatztext wie
+„Bitte als E-Rezept auf die Karte“) und beim Medikament unter **Verschreibt**
+zuordnen; optional einen **Mindestbestand** in Stück eintragen.
+Reicht ein Medikament nur noch so lange wie unter *Einstellen → Vorrat*
+eingestellt (Standard 7 Tage) oder liegt es unter dem Mindestbestand, schickt
+das Add-on ab der Hinweis-Uhrzeit (bis 20 Uhr) eine **Rezeptanforderung per
+E-Mail** an diesen Arzt – mit allen seinen Medikamenten, die in den nächsten
+Tagen (Standard 10) auslaufen. Eine Kopie geht an die eigene E-Mail (Profil),
+Antworten der Praxis ebenfalls. Angeforderte Medikamente werden nicht erneut
+angefordert, bis der Vorrat wieder aufgefüllt ist. Hat der Arzt keine
+E-Mail-Adresse, kommt stattdessen eine Push-Nachricht zum Anrufen. Mit
+**📧 Rezept anfordern** geht es auch von Hand, mit Auswahl und Vorschau.
+Voraussetzung: SMTP-Server in der Add-on-Konfiguration.
+
 **Master:** Der Eigentümer der Home-Assistant-Installation (der Benutzer, der
 HA eingerichtet hat) ist Master. Er sieht oben „👑 Ansicht von“ und kann damit
 jedes Profil öffnen und alles darin ändern – Medikamente, Plan, Vorrat,

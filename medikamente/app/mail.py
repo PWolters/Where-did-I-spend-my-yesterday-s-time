@@ -19,13 +19,14 @@ def eingerichtet(optionen):
     return bool(optionen.get("smtp_server"))
 
 
-def _senden(optionen, empfaenger, betreff, text, pdf, dateiname):
+def _senden(optionen, empfaenger, betreff, text, pdf=None, dateiname=None, bcc=None, antwort_an=None):
     if not optionen.get("smtp_server"):
         raise RuntimeError("Kein SMTP-Server in der Add-on-Konfiguration eingetragen")
     empfaenger = [e.strip() for e in empfaenger if e and e.strip()]
     if not empfaenger:
         raise ValueError("Bitte mindestens einen Empfänger angeben")
-    falsch = [e for e in empfaenger if not ADRESSE.match(e)]
+    bcc = [e.strip() for e in (bcc or []) if e and e.strip() and e.strip() not in empfaenger]
+    falsch = [e for e in empfaenger + bcc if not ADRESSE.match(e)]
     if falsch:
         raise ValueError(f"Ungültige E-Mail-Adresse: {', '.join(falsch)}")
 
@@ -40,10 +41,13 @@ def _senden(optionen, empfaenger, betreff, text, pdf, dateiname):
     msg["Subject"] = betreff
     msg["From"] = absender
     msg["To"] = ", ".join(empfaenger)
+    if antwort_an and ADRESSE.match(antwort_an):
+        msg["Reply-To"] = antwort_an
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=absender.split("@")[-1])
     msg.set_content(text)
-    msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=dateiname)
+    if pdf:
+        msg.add_attachment(pdf, maintype="application", subtype="pdf", filename=dateiname)
 
     host = optionen["smtp_server"]
     port = int(optionen.get("smtp_port") or 587)
@@ -60,10 +64,12 @@ def _senden(optionen, empfaenger, betreff, text, pdf, dateiname):
             server.ehlo()
         if optionen.get("smtp_benutzer"):
             server.login(optionen["smtp_benutzer"], optionen.get("smtp_passwort", ""))
-        server.send_message(msg)
+        server.send_message(msg, to_addrs=empfaenger + bcc)   # Bcc steht nicht im Kopf
     _LOGGER.info("„%s“ an %s verschickt", betreff, msg["To"])
     return msg["To"]
 
 
-async def senden(optionen, empfaenger, betreff, text, pdf, dateiname):
-    return await asyncio.to_thread(_senden, optionen, empfaenger, betreff, text, pdf, dateiname)
+async def senden(optionen, empfaenger, betreff, text, pdf=None, dateiname=None, bcc=None,
+                 antwort_an=None):
+    return await asyncio.to_thread(_senden, optionen, empfaenger, betreff, text, pdf, dateiname,
+                                   bcc, antwort_an)

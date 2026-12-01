@@ -134,6 +134,8 @@
   #masterLeiste select { flex: 1; min-height: 40px; font-size: 17px; }
   #masterHinweis { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fff3e0;
                    border: 2px solid #fb8c00; color: #6d3d00; font-size: 16px; }
+  label.schalter { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 17px; }
+  label.schalter input { width: 22px; height: 22px; min-height: 0; flex: none; }
 </style>
 </head>
 <body>
@@ -259,6 +261,10 @@
         <label class="feld">Vorrat (Stück) <input type="text" id="mVorrat" inputmode="decimal" placeholder="leer = nicht zählen"></label>
         <label class="feld">Packungsgröße <input type="text" id="mPackung" inputmode="decimal" placeholder="z. B. 100"></label>
       </div>
+      <div class="reihe">
+        <label class="feld">Verschreibt <select id="mArzt"></select></label>
+        <label class="feld">Mindestbestand (Stück) <input type="text" id="mMindest" inputmode="decimal" placeholder="leer = nach Reichweite"></label>
+      </div>
       <div class="feld" style="margin-bottom:4px">Einnahme in Bezug auf die Mahlzeit</div>
       <div class="reihe">
         <label class="feld">Min. <b>vor</b> der Mahlzeit <input type="text" id="mNachher" inputmode="numeric" value="0" placeholder="z. B. 30"></label>
@@ -281,6 +287,38 @@
         <button id="mAbbrechen" hidden>Abbrechen</button>
       </div>
       <div class="meldung" id="mMeldung"></div>
+    </div>
+    <div class="karte" id="aerzteKarte">
+      <h2>Ärzte &amp; Rezepte</h2>
+      <div class="info" id="rezeptRegel" style="margin-bottom:8px"></div>
+      <div id="aerzteListe"></div>
+      <div id="rezeptPanel" hidden style="margin-top:12px;padding:12px;border:2px solid var(--blau, #039be5);border-radius:12px">
+        <b id="rpTitel"></b>
+        <div id="rpMeds" style="margin:8px 0"></div>
+        <div class="info">Vorschau der E-Mail:</div>
+        <pre id="rpText" style="white-space:pre-wrap;font:inherit;font-size:14px;background:#f5f5f5;padding:10px;border-radius:8px;max-height:320px;overflow:auto"></pre>
+        <div class="reihe">
+          <button class="primaer" id="rpSenden">📧 Jetzt senden</button>
+          <button id="rpZu">Abbrechen</button>
+        </div>
+        <div class="meldung" id="rpMeldung"></div>
+      </div>
+      <h3 id="aTitel" style="margin-top:16px">Arzt hinzufügen</h3>
+      <input type="hidden" id="aId">
+      <label class="feld">Name <input type="text" id="aName" placeholder="z. B. Dr. med. Anna Schmitz"></label>
+      <label class="feld">Praxis / Fachrichtung <input type="text" id="aPraxis" placeholder="z. B. Neurologie Kempen"></label>
+      <div class="reihe">
+        <label class="feld">E-Mail <input type="email" id="aEmail" autocapitalize="off" placeholder="rezepte@praxis.de"></label>
+        <label class="feld">Telefon <input type="tel" id="aTelefon"></label>
+      </div>
+      <label class="feld">Anrede in der Mail <input type="text" id="aAnrede" placeholder="leer = „Guten Tag“, z. B. „Liebes Praxisteam“"></label>
+      <label class="feld">Zusatz in der Mail <input type="text" id="aHinweis" placeholder="z. B. „Bitte als E-Rezept auf die Karte.“"></label>
+      <div class="reihe">
+        <button class="primaer" id="aSpeichern">Speichern</button>
+        <button id="aAbbrechen" hidden>Abbrechen</button>
+      </div>
+      <div class="meldung" id="aMeldung"></div>
+      <div id="bestellListe" style="margin-top:14px"></div>
     </div>
   </section>
 
@@ -322,6 +360,7 @@
         <label class="feld">Nachname <input type="text" id="eNachname" autocomplete="family-name"></label>
         <label class="feld">Geburtsdatum <input type="date" id="eGeburt"></label>
       </div>
+      <label class="feld">Eigene E-Mail <input type="email" id="eMail" autocapitalize="off" placeholder="für Kopien der Rezeptanforderungen"></label>
       <div class="info">Nur für den Code auf dem Medikationsplan, den Praxis und Apotheke einscannen können (Format des bundeseinheitlichen Medikationsplans – Name und Geburtsdatum sind dort Pflicht). Ohne die Angaben entfällt dieser Code.</div>
       <div class="info" id="eBenutzer"></div>
     </div>
@@ -450,6 +489,12 @@
         <label class="feld">Nachbestellen ab (Tage) <input type="number" min="0" max="60" id="vTage"></label>
         <label class="feld">Hinweis um <input type="time" id="vUhrzeit"></label>
       </div>
+      <label class="schalter"><input type="checkbox" id="rAktiv"> Rezepte automatisch beim Arzt anfordern (E-Mail)</label>
+      <div class="reihe">
+        <label class="feld">Anfordern, wenn nur noch für (Tage) <input type="number" min="1" max="60" id="rAb"></label>
+        <label class="feld">Mit anfordern, was ausläuft in (Tagen) <input type="number" min="1" max="90" id="rVorlauf"></label>
+      </div>
+      <div class="info">Auslöser ist auch ein beim Medikament eingetragener Mindestbestand. Die Mail geht an den Arzt, der beim Medikament unter „Verschreibt“ steht (ab der Uhrzeit oben, bis 20 Uhr); eine Kopie an die eigene E-Mail. Ohne E-Mail-Adresse beim Arzt kommt eine Push-Nachricht zum Anrufen.</div>
       <label class="feld">Tagebuch-Abfrage per Push
         <select id="tStunden">
           <option value="0">aus</option><option value="1">jede Stunde</option>
@@ -871,6 +916,7 @@ async function ladeTagebuch() {
 // ---------------- Medikamente ----------------
 let medDaten = [];
 async function ladeMedikamente() {
+  await ladeAerzte();
   const j = await api("GET", "api/medikamente");
   medDaten = j.medikamente;
   const el = $("medListe");
@@ -884,6 +930,8 @@ async function ladeMedikamente() {
       <div class="kopf"><span style="display:flex;align-items:center;gap:10px">${pilleBild(m.id, m.foto, m.name + " " + m.staerke)}<b>${esc(m.name)} ${esc(m.staerke)}</b></span>
         ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
       <div class="info">${vorrat}</div>
+      ${m.arzt_id ? `<div class="info">Verschreibt: ${esc((aerzteDaten.find(a => a.id === m.arzt_id) || {}).name || "?")}${m.mindestbestand !== null && m.mindestbestand !== undefined ? ` · Mindestbestand ${zahl(m.mindestbestand)}` : ""}</div>` : ""}
+      ${m.angefordert_am ? `<div class="info" style="color:#1565c0">📧 Rezept angefordert am ${datumKurz(m.angefordert_am)}</div>` : ""}
       ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min) ? `<div class="info">Einnahme ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min)}</div>` : ""}
       ${(m.pzn || []).map(z => `<div class="info" style="display:flex;align-items:center;gap:8px;margin-top:4px">PZN ${esc(z.pzn)}${z.packung ? ` (${zahl(z.packung)} St.)` : ""}
         <button class="klein" data-kopieren="${esc(z.pzn)}" style="min-height:30px;padding:2px 8px">📋 kopieren</button></div>`).join("")}
@@ -911,6 +959,90 @@ async function ladeMedikamente() {
     await api("DELETE", `api/medikamente/${m.id}`); ladeMedikamente();
   });
 }
+// ---------------- Ärzte & Rezepte ----------------
+let aerzteDaten = [], rezeptFuer = null;
+function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ""; }
+async function ladeAerzte() {
+  const j = await api("GET", "api/aerzte");
+  aerzteDaten = j.aerzte;
+  const e = await api("GET", "api/einstellungen").catch(() => null);
+  const w = e ? e.werte : {};
+  $("rezeptRegel").innerHTML = !j.mail ? "⚠️ Für E-Mails bitte zuerst den SMTP-Server in der Add-on-Konfiguration eintragen."
+    : w.rezept_aktiv ? `Automatisch: Reicht ein Medikament nur noch ${w.rezept_ab_tage} Tage (oder liegt unter dem Mindestbestand), geht eine Rezeptanforderung an den Arzt – mit allem, was in ${w.rezept_vorlauf_tage} Tagen ausläuft. Ändern unter Einstellen.`
+    : "Automatische Rezeptanforderung ist aus (Einstellen → Vorrat).";
+  $("aerzteListe").innerHTML = aerzteDaten.length ? aerzteDaten.map(a => `<div class="gruppe">
+      <div class="kopf"><b>${esc(a.name)}</b></div>
+      ${a.praxis ? `<div class="info">${esc(a.praxis)}</div>` : ""}
+      <div class="info">${a.email ? `📧 ${esc(a.email)}` : "⚠️ keine E-Mail – Erinnerung zum Anrufen"}${a.telefon ? ` · 📞 <a href="tel:${esc(a.telefon)}">${esc(a.telefon)}</a>` : ""}</div>
+      <div class="info">${a.medikamente.length ? "Verschreibt: " + a.medikamente.map(m =>
+        `${a.faellig.includes(m.id) ? "<b style='color:#c62828'>" : ""}${esc(m.name)}${a.faellig.includes(m.id) ? "</b>" : ""}${m.angefordert_am ? " 📧" : ""}`).join(", ")
+        : "Noch keine Medikamente zugeordnet (beim Medikament unter „Verschreibt“)."}</div>
+      <div class="reihe" style="margin-top:8px">
+        ${a.email && a.medikamente.length ? `<button class="klein" data-anfordern="${a.id}">📧 Rezept anfordern</button>` : ""}
+        <button class="klein" data-abearbeiten="${a.id}">Bearbeiten</button>
+        <button class="klein gefahr" data-aloeschen="${a.id}">Löschen</button>
+      </div></div>`).join("") : `<div class="leer">Noch keine Ärzte angelegt.</div>`;
+  $("aerzteListe").querySelectorAll("[data-abearbeiten]").forEach(b => b.onclick = () => arztBearbeiten(Number(b.dataset.abearbeiten)));
+  $("aerzteListe").querySelectorAll("[data-aloeschen]").forEach(b => b.onclick = async () => {
+    const a = aerzteDaten.find(x => x.id == b.dataset.aloeschen);
+    if (!confirm(`${a.name} löschen? Die Medikamente bleiben, nur ohne Arzt.`)) return;
+    await api("DELETE", `api/aerzte/${a.id}`); ladeMedikamente();
+  });
+  $("aerzteListe").querySelectorAll("[data-anfordern]").forEach(b => b.onclick = () => rezeptPanel(Number(b.dataset.anfordern)));
+  $("bestellListe").innerHTML = j.bestellungen.length ? `<div class="info"><b>Letzte Anforderungen</b><br>` +
+    j.bestellungen.map(x => `${x.ok ? "✅" : "❌"} ${datumKurz(x.zeit)} ${x.zeit.slice(11, 16)} · ${esc(x.arzt || "?")} · ${x.art}: ${esc(x.medikamente.join(", "))}${x.ok ? "" : ` – ${esc(x.meldung)}`}`).join("<br>") + `</div>` : "";
+}
+function arztBearbeiten(id) {
+  const a = aerzteDaten.find(x => x.id === id) || {};
+  $("aId").value = a.id || ""; $("aName").value = a.name || ""; $("aPraxis").value = a.praxis || "";
+  $("aEmail").value = a.email || ""; $("aTelefon").value = a.telefon || "";
+  $("aAnrede").value = a.anrede || ""; $("aHinweis").value = a.hinweis || "";
+  $("aTitel").textContent = a.id ? "Arzt bearbeiten" : "Arzt hinzufügen";
+  $("aAbbrechen").hidden = !a.id;
+  if (a.id) $("aName").scrollIntoView({behavior: "smooth", block: "center"});
+}
+$("aAbbrechen").onclick = () => arztBearbeiten(null);
+$("aSpeichern").onclick = async () => {
+  const id = $("aId").value;
+  const body = {name: $("aName").value, praxis: $("aPraxis").value, email: $("aEmail").value.trim(),
+                telefon: $("aTelefon").value, anrede: $("aAnrede").value, hinweis: $("aHinweis").value};
+  try {
+    await api(id ? "PUT" : "POST", id ? `api/aerzte/${id}` : "api/aerzte", body);
+    melden("aMeldung", "Gespeichert – jetzt beim Medikament unter „Verschreibt“ zuordnen.");
+    arztBearbeiten(null); ladeMedikamente();
+  } catch (e) { melden("aMeldung", e.message, true); }
+};
+async function rezeptVorschau() {
+  const ids = [...$("rpMeds").querySelectorAll("input:checked")].map(x => Number(x.value));
+  $("rpSenden").disabled = !ids.length;
+  if (!ids.length) { $("rpText").textContent = "Bitte mindestens ein Medikament auswählen."; return; }
+  try {
+    const v = await api("POST", `api/aerzte/${rezeptFuer}/anfordern`, {medikamente: ids, vorschau: true});
+    $("rpText").textContent = `An: ${v.an}${v.kopie ? `\nKopie an: ${v.kopie}` : ""}\nBetreff: ${v.betreff}\n\n${v.text}`;
+  } catch (e) { $("rpText").textContent = e.message; }
+}
+function rezeptPanel(id) {
+  const a = aerzteDaten.find(x => x.id === id);
+  rezeptFuer = id;
+  $("rpTitel").textContent = `Rezept bei ${a.name} anfordern`;
+  $("rpMeds").innerHTML = a.medikamente.map(m => `<label class="schalter"><input type="checkbox" value="${m.id}"
+    ${a.faellig.includes(m.id) ? "checked" : ""}> ${esc(m.name)} ${esc(m.staerke)}${m.angefordert_am ? ` <span class="info">(angefordert ${datumKurz(m.angefordert_am)})</span>` : ""}</label>`).join("");
+  $("rpMeds").querySelectorAll("input").forEach(x => x.onchange = rezeptVorschau);
+  $("rpMeldung").textContent = "";
+  $("rezeptPanel").hidden = false; $("rezeptPanel").scrollIntoView({behavior: "smooth", block: "start"});
+  rezeptVorschau();
+}
+$("rpZu").onclick = () => { $("rezeptPanel").hidden = true; };
+$("rpSenden").onclick = async () => {
+  const ids = [...$("rpMeds").querySelectorAll("input:checked")].map(x => Number(x.value));
+  $("rpSenden").disabled = true;
+  try {
+    const r = await api("POST", `api/aerzte/${rezeptFuer}/anfordern`, {medikamente: ids});
+    melden("rpMeldung", `Gesendet an ${r.an}.`);
+    setTimeout(() => { $("rezeptPanel").hidden = true; ladeMedikamente(); }, 1500);
+  } catch (e) { melden("rpMeldung", e.message, true); $("rpSenden").disabled = false; }
+};
+
 // Wie im Beipackzettel: „30 Min. vor oder 1 Std. nach der Mahlzeit“
 function dauerText(m) { m = Number(m); return m >= 60 && m % 30 === 0 ? `${zahl(m / 60)} Std.` : `${m} Min.`; }
 function mahlzeitText(nachMahlzeit, vorMahlzeit) {
@@ -933,6 +1065,9 @@ function medBearbeiten(id) {
   $("mName").value = m.name || ""; $("mStaerke").value = m.staerke || "";
   $("mEinheit").value = m.einheit || "Tablette";
   $("mVorrat").value = m.vorrat ?? ""; $("mPackung").value = m.packung ?? "";
+  $("mArzt").innerHTML = `<option value="">– kein Arzt –</option>` +
+    aerzteDaten.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
+  $("mArzt").value = m.arzt_id || ""; $("mMindest").value = m.mindestbestand ?? "";
   $("mVorher").value = m.essen_vorher_min || 0; $("mNachher").value = m.essen_nachher_min || 0;
   mahlzeitVorschau();
   $("mHinweis").value = m.hinweis || "";
@@ -949,7 +1084,7 @@ $("mSpeichern").onclick = async () => {
   const body = {name: $("mName").value, staerke: $("mStaerke").value, einheit: $("mEinheit").value,
                 vorrat: $("mVorrat").value, packung: $("mPackung").value,
                 essen_vorher_min: $("mVorher").value, essen_nachher_min: $("mNachher").value,
-                hinweis: $("mHinweis").value};
+                hinweis: $("mHinweis").value, arzt_id: $("mArzt").value, mindestbestand: $("mMindest").value};
   if (id) body.aktiv = true;
   if (!id && $("mPzn").value) body.pzn = $("mPzn").value;
   try {
@@ -1330,6 +1465,8 @@ async function ladeEinstellungen() {
   const w = j.werte, l = j.listen;
   $("eName").value = w.name || "";
   $("eNachname").value = w.nachname || ""; $("eGeburt").value = w.geburtsdatum || "";
+  $("eMail").value = w.eigene_email || "";
+  $("rAktiv").checked = !!w.rezept_aktiv; $("rAb").value = w.rezept_ab_tage; $("rVorlauf").value = w.rezept_vorlauf_tage;
   $("sKritisch").value = w.stufe_kritisch_minuten; $("sWiederholen").value = w.wiederholen_minuten;
   $("sTon").value = w.kritisch_ton || "default"; $("sLaut").value = w.kritisch_lautstaerke || 100; lautText();
   $("sDurchsage").value = w.stufe_durchsage_minuten; $("sKontakte").value = w.stufe_kontakte_minuten;
@@ -1482,6 +1619,8 @@ $("eSpeichern").onclick = async () => {
       benachrichtigen: $("eNotify").value, person: $("ePerson").value, tts_entity: $("eTts").value,
       durchsage_lautsprecher: werte("ls"), kontakte: werte("kontakt"),
       name: $("eName").value, nachname: $("eNachname").value, geburtsdatum: $("eGeburt").value,
+      eigene_email: $("eMail").value.trim(), rezept_aktiv: $("rAktiv").checked,
+      rezept_ab_tage: $("rAb").value, rezept_vorlauf_tage: $("rVorlauf").value,
       stufe_kritisch_minuten: $("sKritisch").value, wiederholen_minuten: $("sWiederholen").value,
       kritisch_ton: $("sTon").value.trim() || "default", kritisch_lautstaerke: $("sLaut").value,
       stufe_durchsage_minuten: $("sDurchsage").value, stufe_kontakte_minuten: $("sKontakte").value,
