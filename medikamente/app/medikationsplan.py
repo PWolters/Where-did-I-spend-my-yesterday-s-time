@@ -24,6 +24,8 @@ _styles = getSampleStyleSheet()
 H1 = ParagraphStyle("h1", parent=_styles["Heading1"], fontSize=18, spaceAfter=2)
 H2 = ParagraphStyle("h2", parent=_styles["Heading2"], fontSize=13, spaceBefore=12, spaceAfter=4)
 TEXT = ParagraphStyle("t", parent=_styles["Normal"], fontSize=11, leading=14)
+KOPF_LINKS = ParagraphStyle("kl", parent=_styles["Normal"], fontName="Helvetica-Bold", fontSize=18, leading=22)
+KOPF_RECHTS = ParagraphStyle("kr", parent=TEXT, alignment=2)
 KLEIN = ParagraphStyle("k", parent=TEXT, fontSize=9, leading=11, textColor=colors.HexColor("#555555"))
 ZELLE = ParagraphStyle("z", parent=TEXT, fontSize=11, leading=13)
 MENGE = ParagraphStyle("m", parent=TEXT, fontSize=14, leading=16, alignment=1)
@@ -314,11 +316,19 @@ def _qr(url, kante):
 
 
 def _kopf(name, jetzt, extra):
-    teile = [Paragraph(f"Medikationsplan{' – ' + name if name else ''}", H1),
-             Paragraph(f"Stand: {jetzt.strftime('%d.%m.%Y')}"
-                       + (f" · geb. {datetime.strptime(extra['geburtsdatum'], '%Y-%m-%d').strftime('%d.%m.%Y')}"
-                          if extra.get("geburtsdatum") else ""), TEXT)]
-    return teile
+    """Eine Zeile: links Titel mit Name und Geburtsdatum, rechts bündig das Datum."""
+    voll = f"{name} {extra.get('nachname') or ''}".strip()
+    geb = ""
+    if extra.get("geburtsdatum"):
+        geb = datetime.strptime(extra["geburtsdatum"], "%Y-%m-%d").strftime("%d.%m.%Y")
+    titel = (f"Medikationsplan{' – ' + voll if voll else ''}"
+             + (f'<font name="Helvetica" size="12" color="#444444">  (geb. {geb})</font>' if geb else ""))
+    t = Table([[Paragraph(titel, KOPF_LINKS), Paragraph(f"Stand: {jetzt.strftime('%d.%m.%Y')}", KOPF_RECHTS)]],
+              colWidths=[None, 45 * mm])
+    t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
+                           ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                           ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))
+    return [t]
 
 
 def _codes(extra):
@@ -435,7 +445,7 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
     geplant = {z["medikament_id"] for z in zeilen}
     bedarf = [m for m in db.medikamente(pers, nur_aktive=True) if m["id"] not in geplant]
     extra = {**extra, "bmp_xml": _bmp_xml(zeilen, bedarf, extra, jetzt)}
-    teile = _kopf(name, jetzt, extra) + [Spacer(1, 4 * mm)]
+    teile = _kopf(name, jetzt, extra) + [Spacer(1, 3 * mm)]
     nummern = {}
 
     if zeilen:

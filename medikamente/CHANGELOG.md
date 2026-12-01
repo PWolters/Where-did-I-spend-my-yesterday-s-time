@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.19.1
+- Medikationsplan: Kopf in einer Zeile – Name mit Geburtsdatum links, Datum rechtsbündig; Plan samt Fußnote passt auf Seite 1
+
 ## 1.19.0
 - **Ärzte-Stamm** (Vorrat → Ärzte & Rezepte): Name, Praxis, E-Mail, Telefon, Anrede, Zusatztext; Medikamente bekommen „Verschreibt“ und optional einen Mindestbestand
 - **Automatische Rezeptanforderung per E-Mail:** Reicht ein Medikament nur noch X Tage (Standard 7) oder liegt unter dem Mindestbestand, geht eine Mail an den verschreibenden Arzt – mit allen seinen Medikamenten, die in Y Tagen (Standard 10) auslaufen. Kopie an die eigene Adresse, Push-Bestätigung; Arzt ohne E-Mail → Push zum Anrufen
