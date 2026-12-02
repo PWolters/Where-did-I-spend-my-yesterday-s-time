@@ -173,6 +173,16 @@ Ist die Integration mit dem eigenen WhatsApp-Konto verknüpft, sind
 Nachrichten „an dich selbst“ stumm – dann WhatsApp nur für Kontakte nutzen
 oder der Integration eine eigene Nummer geben.
 
+## Arztbesuch per Standort
+
+Hat ein Arzt eine **Zone der Praxis**, prüft das Add-on jede Minute den Zustand
+der `person`-Entität des Profils. Steht er mindestens 2 Minuten auf dem Namen
+dieser Zone, gilt die Versichertenkarte für das laufende Quartal als
+eingelesen. Dafür braucht es eine Zone (Einstellungen → Bereiche, Labels &
+Zonen → Zonen; kleiner Radius, z. B. 50 m), die eigene Person unter
+**Einstellen → Mitteilungen** und genaue Standortdaten der Companion-App
+(Standortfreigabe „Immer“, „Genauer Standort“ an).
+
 ## Mehrere Personen und Master
 
 - Jedes **Profil** gehört zu genau einem Home-Assistant-Benutzer (erkannt am

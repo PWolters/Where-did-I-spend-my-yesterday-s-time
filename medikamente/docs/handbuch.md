@@ -453,6 +453,16 @@ merkt sich die App beim Arzt, wann die Karte **zuletzt eingelesen** wurde.
 - In der App steht beim Arzt „💳 Karte eingelesen am … ✓“ oder rot „im Q1/2027
   **noch nicht**“, dazu der Knopf **💳 Heute eingelesen** (mit derselben
   Frage).
+- **Automatisch per Standort:** Beim Arzt unter **📍 Zone der Praxis** eine
+  Home-Assistant-Zone wählen. Bist du mindestens **2 Minuten** in dieser Zone,
+  gilt die Karte für das Quartal als eingelesen – du bekommst die Mitteilung
+  **💳 Karte bei … vermerkt**. Ist gerade ein Rezept fällig, fragt sie
+  **✅ Rezept mitgenommen** oder **📧 Per Mail anfordern**; die automatische
+  Mail entfällt an diesem Tag, damit nichts doppelt angefordert wird.
+  Voraussetzungen: eine Zone für die Praxis (Home Assistant → Einstellungen →
+  Bereiche, Labels & Zonen → Zonen, Praxis auf der Karte markieren, Radius
+  z. B. 50 m), unter **Einstellen → Mitteilungen** die eigene Person und in
+  der Companion-App die Standortfreigabe „Immer“.
 - Privat Versicherte oder Praxen, die das nicht verlangen: beim Arzt das
   Häkchen **Versichertenkarte muss im Quartal eingelesen sein** entfernen.
 - Während des Urlaubs geht die Anforderung trotzdem an die Vertretung.

@@ -174,7 +174,8 @@ class Datenbank:
                 self._con.execute(f"ALTER TABLE medikamente ADD COLUMN {spalte} {typ}")
         spalten = {z["name"] for z in self._con.execute("PRAGMA table_info(aerzte)")}
         for spalte in ("vertretung_name", "vertretung_email", "vertretung_telefon",
-                       "karte_am"):            # Versichertenkarte zuletzt eingelesen (JJJJ-MM-TT)
+                       "karte_am",             # Versichertenkarte zuletzt eingelesen (JJJJ-MM-TT)
+                       "zone"):                # HA-Zone der Praxis (Besuch = Karte eingelesen)
             if spalte not in spalten:
                 self._con.execute(f"ALTER TABLE aerzte ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
         if "karte_noetig" not in spalten:   # gesetzlich versichert: Karte einmal im Quartal
@@ -285,7 +286,7 @@ class Datenbank:
                          "arzt_id", "mindestbestand")
     FELDER_ARZT = ("name", "praxis", "email", "telefon", "anrede", "hinweis",
                    "vertretung_name", "vertretung_email", "vertretung_telefon",
-                   "karte_am", "karte_noetig")
+                   "karte_am", "karte_noetig", "zone")
 
     def karte_eingelesen(self, pers, aid, datum):
         self.ausfuehren("UPDATE aerzte SET karte_am = ? WHERE id = ? AND person_id = ?", datum, aid, pers)

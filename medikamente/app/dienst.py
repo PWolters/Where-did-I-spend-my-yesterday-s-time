@@ -194,6 +194,8 @@ class Dienst:
         self.addon_slug = "local_medikamente"
         self.ha_url = ""
         self.master_ids, self.master_bekannt = set(), False
+        self._beim_arzt = {}      # (person, arzt) → seit wann in der Zone der Praxis
+        self._zonen_namen = {}    # zone.xyz → Anzeigename (so steht er im Zustand der person)
         self._sensor_auffrischen = datetime.min
         self._wa_wartet = {}       # Nummer → {person: {geplant, rolle, ziel, zeit}}
         self._migrieren()
@@ -408,6 +410,8 @@ class Dienst:
                                 if e.startswith("person.")), key=lambda x: x["name"].lower()),
             "tts": sorted(({"id": e, "name": n} for e, n in namen.items()
                            if e.startswith("tts.")), key=lambda x: x["name"].lower()),
+            "zonen": sorted(({"id": e, "name": n} for e, n in namen.items()
+                             if e.startswith("zone.") and e != "zone.home"), key=lambda x: x["name"].lower()),
         }
 
     # --- Zeit -------------------------------------------------------------
@@ -816,6 +820,7 @@ class Dienst:
                                 f"medi_termin_{t['id']}", zeitkritisch=False)
 
         for p in konfig.values():
+            await self._arztbesuch_pruefen(p, jetzt)
             await self._vorrat_pruefen(p, jetzt)
             await self._rezepte_pruefen(p, jetzt)
             await self._tagebuch_abfragen(p, jetzt)
@@ -1277,6 +1282,56 @@ class Dienst:
             return
         if p.get("rezept_aktiv") and mail.eingerichtet(self.o):
             await self._rezepte_pruefen(p, self.jetzt(), nur_arzt=aid, sofort=True)
+
+    ARZTBESUCH_MINUTEN = 2
+
+    async def _arztbesuch_pruefen(self, p, jetzt):
+        """Mindestens 2 Minuten in der Zone einer Praxis → Versichertenkarte gilt als eingelesen."""
+        if not p.get("person"):
+            return
+        aerzte = [a for a in self.db.aerzte(p["id"]) if a.get("zone") and a.get("karte_noetig")]
+        if not aerzte:
+            return
+        try:
+            ort = (await self.ha.zustand(p["person"])).get("state")
+        except Exception as e:
+            _LOGGER.debug("Standort von %s nicht lesbar: %s", p["person"], e)
+            return
+        for a in aerzte:
+            zone = a["zone"]
+            if zone not in self._zonen_namen:
+                try:
+                    attr = (await self.ha.zustand(zone)).get("attributes") or {}
+                    self._zonen_namen[zone] = attr.get("friendly_name") or zone.split(".", 1)[1]
+                except Exception:
+                    continue
+            schluessel = (p["id"], a["id"])
+            if ort not in (self._zonen_namen[zone], zone.split(".", 1)[1]):
+                self._beim_arzt.pop(schluessel, None)
+                continue
+            seit = self._beim_arzt.setdefault(schluessel, jetzt)
+            if seit is None or jetzt - seit < timedelta(minutes=self.ARZTBESUCH_MINUTEN):
+                continue
+            self._beim_arzt[schluessel] = None          # für diesen Besuch erledigt
+            if self.karte_lage(a, jetzt.date())["ok"]:
+                continue
+            self.db.karte_eingelesen(p["id"], a["id"], jetzt.date().isoformat())
+            _LOGGER.info("%s ist seit %s bei %s – Versichertenkarte gilt als eingelesen",
+                         p["name"], seit.strftime("%H:%M"), a["name"])
+            lage = self.rezept_lage(p["id"], p).get(a["id"], {"faellig": []})
+            offen = [m for m in lage["faellig"] if not m.get("angefordert_am")]
+            text = (f"Du bist seit {seit.strftime('%H:%M')} in der Praxis – die Versichertenkarte gilt für "
+                    f"{self.karte_lage(a, jetzt.date())['quartal']} als eingelesen.")
+            knoepfe = None
+            if offen:
+                # Heute keine automatische Mail – vielleicht gibt es das Rezept gleich vor Ort
+                self.db.als_gesendet(f"p{p['id']}_rezept_{a['id']}_{jetzt.date().isoformat()}", self.text(jetzt))
+                text += ("\nRezept fällig für: " + ", ".join(m["name"] for m in offen)
+                         + "\nGleich mitnehmen – oder hier per Mail anfordern.")
+                knoepfe = [(f"MEDI_KARTEMIT_{p['id']}_{a['id']}", "✅ Rezept mitgenommen"),
+                           (f"MEDI_KARTE_{p['id']}_{a['id']}", "📧 Per Mail anfordern")]
+            await self.push(p["benachrichtigen"], f"💳 Karte bei {a['name']} vermerkt", text,
+                            f"medi_karte_{p['id']}_{a['id']}", knoepfe, zeitkritisch=False)
 
     def rezept_lage(self, pers, p=None):
         """Je Arzt: welche Medikamente knapp sind (lösen aus) und welche im Vorlauf liegen."""

@@ -148,6 +148,7 @@ def _arzt_daten(daten):
             "vertretung_email": _mail_pruefen(daten.get("vertretung_email")),
             "vertretung_telefon": str(daten.get("vertretung_telefon") or "").strip()[:40],
             "karte_noetig": 1 if daten.get("karte_noetig", True) else 0,
+            "zone": str(daten.get("zone") or "").strip() if str(daten.get("zone") or "").startswith("zone.") else "",
             "karte_am": _datum_pruefen(daten.get("karte_am"), "Karte eingelesen am")}
 
 
@@ -490,7 +491,12 @@ def app_erstellen(d):
                                                 for m in meds if m["arzt_id"] == a["id"]],
                            "faellig": [m["id"] for m in l["faellig"]],
                            "ausloeser": [m["id"] for m in l["ausloeser"]]})
+        try:
+            zonen = (await d.auswahllisten())["zonen"]
+        except Exception:
+            zonen = []
         return web.json_response({"ok": True, "aerzte": aerzte, "bestellungen": d.db.bestellungen(pers),
+                                  "zonen": zonen, "person_gesetzt": bool(d.konfig(pers).get("person")),
                                   "mail": mail.eingerichtet(d.o)})
 
     @routes.post("/api/aerzte")

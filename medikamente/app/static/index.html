@@ -316,6 +316,8 @@
       <label class="feld">Zusatz in der Mail <input type="text" id="aHinweis" placeholder="z. B. „Bitte als E-Rezept auf die Karte.“"></label>
       <label class="schalter"><input type="checkbox" id="aKarteNoetig" checked> 💳 Versichertenkarte muss im Quartal eingelesen sein</label>
       <label class="feld">Karte zuletzt eingelesen <input type="date" id="aKarteAm"></label>
+      <label class="feld">📍 Zone der Praxis <select id="aZone"></select></label>
+      <div class="info" id="aZoneInfo" style="margin:-6px 0 10px"></div>
       <div class="info" style="margin:-6px 0 10px">Gesetzlich Versicherte: Ohne eingelesene Karte im laufenden Quartal stellt die Praxis meist kein Rezept aus. Dann kommt statt der Mail eine Erinnerung, mit der Karte vorbeizugehen.</div>
       <div class="feld" style="margin:6px 0 4px">🏖 Urlaub / Praxis geschlossen</div>
       <div id="aUrlaube"></div>
@@ -1024,11 +1026,11 @@ $("mtRezept").onclick = async () => {
 };
 
 // ---------------- Ärzte & Rezepte ----------------
-let aerzteDaten = [], rezeptFuer = null;
+let aerzteDaten = [], rezeptFuer = null, zonenDaten = [], personGesetzt = true;
 function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ""; }
 async function ladeAerzte() {
   const j = await api("GET", "api/aerzte");
-  aerzteDaten = j.aerzte;
+  aerzteDaten = j.aerzte; zonenDaten = j.zonen || []; personGesetzt = j.person_gesetzt;
   const e = await api("GET", "api/einstellungen").catch(() => null);
   const w = e ? e.werte : {};
   $("rezeptRegel").innerHTML = !j.mail ? "⚠️ Für E-Mails bitte zuerst den SMTP-Server in der Add-on-Konfiguration eintragen."
@@ -1040,7 +1042,7 @@ async function ladeAerzte() {
       ${a.urlaub_jetzt && a.urlaub_jetzt.modus === "im_urlaub" ? `<div class="info" style="color:#e65100"><b>🏖 Im Urlaub bis ${datumKurz(a.urlaub_jetzt.bis)}</b> – Anforderungen gehen an ${a.vertretung_name ? esc(a.vertretung_name) : "die Vertretung"}${a.vertretung_email ? "" : " (keine E-Mail → Anruf)"}</div>` : ""}
       ${a.urlaub_jetzt && a.urlaub_jetzt.modus === "vorab" ? `<div class="info" style="color:#e65100"><b>🏖 Urlaub ab ${datumKurz(a.urlaub_jetzt.von)}</b> bis ${datumKurz(a.urlaub_jetzt.bis)} – es wird schon jetzt für die ganze Zeit angefordert</div>` : ""}
       ${(a.urlaube || []).filter(u => !a.urlaub_jetzt || u.von !== a.urlaub_jetzt.von).map(u => `<div class="info">🏖 ${datumKurz(u.von)}–${datumKurz(u.bis)}</div>`).join("")}
-      ${a.karte && a.karte.noetig ? `<div class="info"${a.karte.ok ? "" : ` style="color:#c62828"`}>💳 Karte ${a.karte.am ? `eingelesen am ${datumKurz(a.karte.am)}` : "noch nie eingelesen"}${a.karte.ok ? " ✓" : ` – im ${a.karte.quartal} <b>noch nicht</b>`}</div>` : ""}
+      ${a.karte && a.karte.noetig ? `<div class="info"${a.karte.ok ? "" : ` style="color:#c62828"`}>💳 Karte ${a.karte.am ? `eingelesen am ${datumKurz(a.karte.am)}` : "noch nie eingelesen"}${a.karte.ok ? " ✓" : ` – im ${a.karte.quartal} <b>noch nicht</b>`}${a.zone ? ` · 📍 automatisch beim Besuch` : ""}</div>` : ""}
       <div class="info">${a.email ? `📧 ${esc(a.email)}` : "⚠️ keine E-Mail – Erinnerung zum Anrufen"}${a.telefon ? ` · 📞 <a href="tel:${esc(a.telefon)}">${esc(a.telefon)}</a>` : ""}</div>
       <div class="info">${a.medikamente.length ? "Verschreibt: " + a.medikamente.map(m =>
         `${a.faellig.includes(m.id) ? "<b style='color:#c62828'>" : ""}${esc(m.name)}${a.faellig.includes(m.id) ? "</b>" : ""}${m.angefordert_am ? " 📧" : ""}`).join(", ")
@@ -1076,6 +1078,12 @@ function arztBearbeiten(id) {
   $("aVName").value = a.vertretung_name || ""; $("aVEmail").value = a.vertretung_email || "";
   $("aVTelefon").value = a.vertretung_telefon || "";
   $("aKarteNoetig").checked = a.id ? !!a.karte_noetig : true; $("aKarteAm").value = a.karte_am || "";
+  $("aZone").innerHTML = `<option value="">– keine (Karte von Hand vermerken) –</option>` +
+    zonenDaten.map(z => `<option value="${esc(z.id)}">${esc(z.name)}</option>`).join("");
+  $("aZone").value = a.zone || "";
+  $("aZoneInfo").innerHTML = "Bist du mindestens 2 Minuten in dieser Zone, gilt die Karte als eingelesen. " +
+    (zonenDaten.length ? "" : "Noch keine Zone angelegt – in Home Assistant unter Einstellungen → Bereiche, Labels &amp; Zonen → Zonen die Praxis auf der Karte markieren. ") +
+    (personGesetzt ? "" : "<b>Dafür unter Einstellen → Mitteilungen die eigene Person wählen.</b>");
   $("aUrlaube").innerHTML = "";
   (a.urlaube || []).forEach(u => urlaubZeile(u.von, u.bis));
   $("aTitel").textContent = a.id ? "Arzt bearbeiten" : "Arzt hinzufügen";
@@ -1100,7 +1108,7 @@ $("aSpeichern").onclick = async () => {
                 telefon: $("aTelefon").value, anrede: $("aAnrede").value, hinweis: $("aHinweis").value,
                 vertretung_name: $("aVName").value, vertretung_email: $("aVEmail").value.trim(),
                 vertretung_telefon: $("aVTelefon").value,
-                karte_noetig: $("aKarteNoetig").checked, karte_am: $("aKarteAm").value,
+                karte_noetig: $("aKarteNoetig").checked, karte_am: $("aKarteAm").value, zone: $("aZone").value,
                 urlaub: [...$("aUrlaube").querySelectorAll(".urlaubZeile")].map(z => ({
                   von: z.querySelector(".uVon").value, bis: z.querySelector(".uBis").value}))};
   try {

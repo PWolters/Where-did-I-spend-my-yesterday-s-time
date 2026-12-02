@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.25.0
+- Ärzte: **Zone der Praxis** – wer mindestens 2 Minuten in der Zone ist (Standort der `person`-Entität), hat die Versichertenkarte für dieses Quartal eingelesen
+- Ist dabei ein Rezept fällig, fragt eine Mitteilung „Rezept mitgenommen“ oder „Per Mail anfordern“; die automatische Mail an diesem Tag entfällt
+
 ## 1.24.0
 - Ärzte: **Versichertenkarte** – „zuletzt eingelesen“ und „muss im Quartal eingelesen sein“ (Standard an)
 - Ist die Karte im laufenden Quartal noch nicht eingelesen, geht keine Rezept-Mail raus, sondern eine Erinnerung, mit der Karte in die Praxis zu gehen – mit den Knöpfen „Eingelesen – per Mail anfordern“ und „Rezept gleich mitgenommen“; in der App „💳 Heute eingelesen“
