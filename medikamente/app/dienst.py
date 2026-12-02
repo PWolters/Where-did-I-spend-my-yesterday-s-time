@@ -24,6 +24,7 @@ _LOGGER = logging.getLogger("medikamente")
 #   MEDI_OK_<person>_<geplant>   (ältere Mitteilungen ohne <person>_)
 AKTION = re.compile(r"^MEDI_(OK|OKK|SPAETER|SKIP)_(?:(\d+)_)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$")
 AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(?:(\d+)_)?(on|off|dyskinesie)$")
+AKTION_APOTHEKE = re.compile(r"^MEDI_(APO|BERATUNG)_(\d+)$")   # Plan an Apotheke / Beratung erledigt
 AKTION_KARTE = re.compile(r"^MEDI_(KARTE|KARTEMIT|KARTEBEI)_(\d+)_(\d+)$")   # Person, Arzt
 
 STUFEN = {
@@ -42,6 +43,12 @@ PERSON_STANDARD = {
     "nachname": "",
     "geburtsdatum": "",            # JJJJ-MM-TT
     "eigene_email": "",            # Kopie der Rezeptanforderungen, Antworten der Praxis gehen hierhin
+    # Stammapotheke (Prüfung auf Wechselwirkungen, Medikationsberatung)
+    "apotheke_name": "",
+    "apotheke_email": "",
+    "apotheke_telefon": "",
+    "beratung_am": "",             # letzte Medikationsberatung / Prüfung (JJJJ-MM-TT)
+    "beratung_erinnern": True,     # jährlich an die kostenlose Medikationsberatung erinnern
     # Rezepte beim Arzt anfordern (E-Mail)
     "rezept_aktiv": True,
     "rezept_ab_tage": 7,           # auslösen, wenn ein Medikament nur noch so lange reicht …
@@ -318,6 +325,12 @@ class Dienst:
                 neu[k] = str(wert or "").strip()
         neu["nachname"] = str(neu.get("nachname") or "").strip()[:45]
         neu["eigene_email"] = str(neu.get("eigene_email") or "").strip()[:120]
+        for feld, laenge in (("apotheke_name", 80), ("apotheke_email", 120), ("apotheke_telefon", 40)):
+            neu[feld] = str(neu.get(feld) or "").strip()[:laenge]
+        if neu["apotheke_email"] and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", neu["apotheke_email"]):
+            raise ValueError("E-Mail-Adresse der Apotheke ist ungültig")
+        neu["beratung_am"] = bmp.geburtsdatum_pruefen(neu.get("beratung_am"))
+        neu["beratung_erinnern"] = bool(neu.get("beratung_erinnern"))
         if neu["eigene_email"] and not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", neu["eigene_email"]):
             raise ValueError("Eigene E-Mail-Adresse ist ungültig")
         neu["rezept_aktiv"] = bool(neu.get("rezept_aktiv"))
@@ -820,6 +833,7 @@ class Dienst:
                                 f"medi_termin_{t['id']}", zeitkritisch=False)
 
         for p in konfig.values():
+            await self._beratung_pruefen(p, jetzt)
             await self._arztbesuch_pruefen(p, jetzt)
             await self._vorrat_pruefen(p, jetzt)
             await self._rezepte_pruefen(p, jetzt)
@@ -1174,6 +1188,20 @@ class Dienst:
             elif art == "SKIP":
                 await self.auslassen(pers, geplant, "push")
             return
+        m = AKTION_APOTHEKE.match(aktion)
+        if m:
+            pers = int(m.group(2))
+            if self.db.person(pers):
+                if m.group(1) == "APO":
+                    try:
+                        await self.apotheke_pruefen_lassen(pers)
+                    except Exception as e:
+                        p = self.konfig(pers)
+                        await self.push(p["benachrichtigen"], "⚠️ Plan nicht an die Apotheke geschickt", str(e),
+                                        f"medi_apo_{pers}", zeitkritisch=False)
+                else:
+                    self.beratung_erledigt(pers)
+            return
         m = AKTION_KARTE.match(aktion)
         if m:
             pers, aid = int(m.group(2)), int(m.group(3))
@@ -1285,6 +1313,100 @@ class Dienst:
             return
         if p.get("rezept_aktiv") and mail.eingerichtet(self.o):
             await self._rezepte_pruefen(p, self.jetzt(), nur_arzt=aid, sofort=True)
+
+    # --- Stammapotheke: Wechselwirkungen und Medikationsberatung ----------
+
+    async def plan_pdf(self, pers, jetzt=None):
+        """Aktueller Medikationsplan als PDF (wie unter Bericht)."""
+        import medikationsplan
+        p = self.konfig(pers)
+        jetzt = jetzt or self.jetzt().replace(tzinfo=None)
+        try:     # HA-Adresse kann sich ändern – beim Erstellen frisch holen
+            cfg = await self.ha.konfiguration()
+            self.ha_url = (cfg.get("external_url") or cfg.get("internal_url") or "").rstrip("/")
+        except Exception:
+            pass
+        pdf = medikationsplan.erstellen(self.db, pers, p["name"], jetzt, {
+            "vorrat": {v["id"]: v for v in self.vorrat_uebersicht(pers)},
+            "pzn": self.db.pzn_je_medikament(pers), "warnung_tage": p["vorrat_warnung_tage"],
+            "app_url": self.app_url(), "vorname": p["name"], "nachname": p["nachname"],
+            "geburtsdatum": p["geburtsdatum"]})
+        return pdf, medikationsplan.dateiname(p["name"], jetzt)
+
+    def dauermedikamente(self, pers):
+        geplant = {z["medikament_id"] for z in self.db.plan(pers)}
+        return [m for m in self.db.medikamente(pers, nur_aktive=True) if m["id"] in geplant]
+
+    def apotheke_mail(self, pers, neu_ids=None):
+        p = self.konfig(pers)
+        name = f"{p['name']} {p.get('nachname') or ''}".strip()
+        geb = self._datum(p["geburtsdatum"]) if p.get("geburtsdatum") else ""
+        meds = self.db.medikamente(pers, nur_aktive=True)
+        neu = [m for m in meds if neu_ids and m["id"] in neu_ids]
+        dauer = {m["id"] for m in self.dauermedikamente(pers)}
+
+        def zeile(m):
+            return f"• {m['name']} {m['staerke'] or ''}".rstrip() + ("" if m["id"] in dauer else " (bei Bedarf)")
+        betreff = f"Bitte um Prüfung auf Wechselwirkungen – {name}" + (f", geb. {geb}" if geb else "")
+        text = ("Guten Tag,\n\n"
+                + (("ich bekomme neu: " + ", ".join(f"{m['name']} {m['staerke'] or ''}".strip() for m in neu)
+                    + ".\n\n") if neu else "")
+                + "anbei mein aktueller Medikationsplan. Könnten Sie bitte prüfen, ob es zwischen meinen "
+                  "Medikamenten Wechselwirkungen gibt, auf die ich achten muss?"
+                + (" Gern auch im Rahmen der erweiterten Medikationsberatung bei Polymedikation."
+                   if len(dauer) >= 5 else "")
+                + "\n\nMeine Medikamente:\n" + "\n".join(zeile(m) for m in meds)
+                + "\n\nIm Plan ist ein Code im Format des bundeseinheitlichen Medikationsplans, den Sie "
+                  "einscannen können.\n\nVielen Dank!\n\nMit freundlichen Grüßen\n" + name
+                + (f"\ngeb. {geb}" if geb else "") + (f"\n{p['eigene_email']}" if p.get("eigene_email") else ""))
+        return betreff, text
+
+    async def apotheke_pruefen_lassen(self, pers, neu_ids=None, nur_vorschau=False):
+        p = self.konfig(pers)
+        an = (p.get("apotheke_email") or "").strip()
+        betreff, text = self.apotheke_mail(pers, neu_ids)
+        if nur_vorschau:
+            return {"an": an, "betreff": betreff, "text": text, "kopie": p.get("eigene_email") or ""}
+        if not an:
+            raise ValueError("Für die Stammapotheke ist keine E-Mail-Adresse eingetragen")
+        pdf, dateiname = await self.plan_pdf(pers)
+        await mail.senden(self.o, [an], betreff, text, pdf, dateiname,
+                          bcc=[p["eigene_email"]] if p.get("eigene_email") else None,
+                          antwort_an=p.get("eigene_email") or None)
+        _LOGGER.info("%s: Medikationsplan zur Prüfung an %s geschickt", p["name"], an)
+        await self.push(p["benachrichtigen"], "📧 Plan an die Apotheke geschickt",
+                        f"{p['apotheke_name'] or an} prüft auf Wechselwirkungen – die Antwort kommt an deine E-Mail.",
+                        f"medi_apo_{pers}", zeitkritisch=False)
+        return {"an": an}
+
+    def beratung_erledigt(self, pers, datum=None):
+        self.einstellungen_speichern(pers, {"beratung_am": datum or self.jetzt().date().isoformat()})
+
+    async def _beratung_pruefen(self, p, jetzt):
+        """Einmal im Jahr an die kostenlose Medikationsberatung (ab 5 Dauermedikamenten) erinnern."""
+        if not p.get("beratung_erinnern") or jetzt.strftime("%H:%M") < (p["vorrat_uhrzeit"] or "09:00"):
+            return
+        if len(self.dauermedikamente(p["id"])) < 5:
+            return
+        if p.get("beratung_am"):
+            letzte = datetime.strptime(p["beratung_am"], "%Y-%m-%d").date()
+            if (jetzt.date() - letzte).days < 365:
+                return
+        schluessel = f"p{p['id']}_beratung_{jetzt.strftime('%Y-%m')}"     # höchstens einmal im Monat
+        if self.db.schon_gesendet(schluessel):
+            return
+        self.db.als_gesendet(schluessel, self.text(jetzt))
+        knoepfe = [(f"MEDI_BERATUNG_{p['id']}", "✅ Schon gemacht")]
+        if p.get("apotheke_email"):
+            knoepfe.insert(0, (f"MEDI_APO_{p['id']}", "📧 Plan an die Apotheke"))
+        apo = ""
+        if p.get("apotheke_name"):
+            apo = "\n" + p["apotheke_name"] + (f", Tel. {p['apotheke_telefon']}" if p.get("apotheke_telefon") else "")
+        await self.push(p["benachrichtigen"], "💊 Kostenlose Medikationsberatung",
+                        f"Mit {len(self.dauermedikamente(p['id']))} Dauermedikamenten zahlt die Krankenkasse einmal "
+                        "im Jahr eine Prüfung aller Medikamente auf Wechselwirkungen in der Apotheke "
+                        "(„erweiterte Medikationsberatung bei Polymedikation“)." + apo,
+                        f"medi_beratung_{p['id']}", knoepfe, zeitkritisch=False)
 
     ARZTBESUCH_MINUTEN = 2
 

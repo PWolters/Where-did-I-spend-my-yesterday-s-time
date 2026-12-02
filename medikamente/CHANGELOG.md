@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.27.0
+- **Apotheke & Wechselwirkungen** (Vorrat): Stammapotheke mit E-Mail und Telefon; „📧 Plan zur Prüfung senden“ schickt den Medikationsplan (PDF) mit der Bitte um Prüfung auf Wechselwirkungen – mit Vorschau, Kopie an die eigene E-Mail
+- Neues Medikament angelegt → Hinweis „Lass es von deiner Apotheke auf Wechselwirkungen prüfen“, mit Knopf zum Senden
+- Ab 5 Dauermedikamenten jährliche Erinnerung an die kostenlose **erweiterte Medikationsberatung bei Polymedikation** (Knöpfe „Plan an die Apotheke“ / „Schon gemacht“)
+- Die App prüft selbst nicht auf Wechselwirkungen – bewusst: ohne lizenzierte Arzneimitteldatenbank wäre eine Prüfung lückenhaft
+
 ## 1.26.0
 - **aut idem** je Medikament („nicht austauschen“): steht in der Rezeptanforderung, im Medikationsplan (rot unter dem Namen, erklärt in der Fußnote), im BMP-Code-Hinweis und in der Vorratsliste
 - Medikationsplan etwas kompakter – Tabelle und Fußnote bleiben auf Seite 1

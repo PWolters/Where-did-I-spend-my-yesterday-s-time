@@ -498,6 +498,7 @@ def app_erstellen(d):
             zonen = []
         return web.json_response({"ok": True, "aerzte": aerzte, "bestellungen": d.db.bestellungen(pers),
                                   "zonen": zonen, "person_gesetzt": bool(d.konfig(pers).get("person")),
+                                  "dauermedikamente": len(d.dauermedikamente(pers)),
                                   "mail": mail.eingerichtet(d.o)})
 
     @routes.post("/api/aerzte")
@@ -534,6 +535,26 @@ def app_erstellen(d):
         except Exception as e:
             raise ValueError(mail.fehler_erklaeren(e)) from e
         return web.json_response({"ok": True, **ergebnis})
+
+    @routes.post("/api/apotheke/pruefen")
+    async def apotheke_pruefen(request):
+        pers = person(request)
+        daten = await request.json()
+        neu = [int(x) for x in daten.get("neu") or []]
+        try:
+            ergebnis = await d.apotheke_pruefen_lassen(pers, neu, nur_vorschau=bool(daten.get("vorschau")))
+        except (ValueError, RuntimeError) as e:
+            raise ValueError(str(e)) from e
+        except Exception as e:
+            raise ValueError(mail.fehler_erklaeren(e)) from e
+        return web.json_response({"ok": True, **ergebnis})
+
+    @routes.post("/api/apotheke/beratung")
+    async def apotheke_beratung(request):
+        pers = person(request)
+        datum = _datum_pruefen((await request.json()).get("datum"), "Datum") or None
+        d.beratung_erledigt(pers, datum)
+        return web.json_response({"ok": True, "werte": d.einstellungen(pers)})
 
     @routes.post("/api/aerzte/{aid}/karte")
     async def karte_eingelesen(request):
@@ -767,16 +788,7 @@ def app_erstellen(d):
         daten = await request.json()
         jetzt = d.jetzt().replace(tzinfo=None)
         if daten.get("art") == "plan":
-            vorrat = {v["id"]: v for v in d.vorrat_uebersicht(pers)}
-            try:     # HA-Adresse kann sich ändern – beim Erstellen frisch holen
-                cfg = await d.ha.konfiguration()
-                d.ha_url = (cfg.get("external_url") or cfg.get("internal_url") or "").rstrip("/")
-            except Exception:
-                pass
-            pdf = medikationsplan.erstellen(d.db, pers, p["name"], jetzt, {
-                "vorrat": vorrat, "pzn": d.db.pzn_je_medikament(pers),
-                "warnung_tage": p["vorrat_warnung_tage"], "app_url": d.app_url(),
-                "vorname": p["name"], "nachname": p["nachname"], "geburtsdatum": p["geburtsdatum"]})
+            pdf, _ = await d.plan_pdf(pers, jetzt)
             meta = {"dateiname": medikationsplan.dateiname(p["name"], jetzt),
                     "titel": f"Medikationsplan {p['name']}",
                     "betreff": f"Medikationsplan {p['name']} – Stand {jetzt.strftime('%d.%m.%Y')}",

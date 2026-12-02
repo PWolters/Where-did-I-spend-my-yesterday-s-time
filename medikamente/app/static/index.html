@@ -346,6 +346,22 @@
       <div class="meldung" id="aMeldung"></div>
       <div id="bestellListe" style="margin-top:14px"></div>
     </div>
+    <div class="karte" id="apothekeKarte">
+      <h2>Apotheke &amp; Wechselwirkungen</h2>
+      <div class="info" id="apInfo" style="margin-bottom:10px"></div>
+      <label class="feld">Stammapotheke <input type="text" id="apName" placeholder="z. B. Burg-Apotheke"></label>
+      <div class="reihe">
+        <label class="feld">E-Mail <input type="email" id="apEmail" autocapitalize="off"></label>
+        <label class="feld">Telefon <input type="tel" id="apTelefon"></label>
+      </div>
+      <label class="schalter"><input type="checkbox" id="apErinnern"> Einmal im Jahr an die kostenlose Medikationsberatung erinnern</label>
+      <button id="apSpeichern" style="margin-bottom:10px">Speichern</button>
+      <div class="reihe">
+        <button class="primaer" id="apSenden">📧 Plan zur Prüfung senden</button>
+        <button id="apGemacht">✅ Beratung heute gemacht</button>
+      </div>
+      <div class="meldung" id="apMeldung"></div>
+    </div>
   </section>
 
   <!-- ================= PLAN ================= -->
@@ -1055,14 +1071,68 @@ function frage(html, knoepfe) {
   });
 }
 
+// ---------------- Apotheke & Wechselwirkungen ----------------
+function apothekeZeigen(w) {
+  apoWerte = w || {};
+  $("apName").value = w.apotheke_name || ""; $("apEmail").value = w.apotheke_email || "";
+  $("apTelefon").value = w.apotheke_telefon || ""; $("apErinnern").checked = w.beratung_erinnern !== false;
+  $("apInfo").innerHTML =
+    "Die App prüft selbst nicht auf Wechselwirkungen – dafür braucht es die Datenbank der Apotheke. " +
+    "Der Medikationsplan geht mit der Bitte um Prüfung an deine Apotheke." +
+    (dauerAnzahl >= 5 ? `<br><br>Mit <b>${dauerAnzahl} Dauermedikamenten</b> zahlt die Krankenkasse einmal im Jahr die ` +
+      `<b>erweiterte Medikationsberatung bei Polymedikation</b> in der Apotheke.` : "") +
+    `<br><br>Zuletzt geprüft: <b>${w.beratung_am ? datumKurz(w.beratung_am) : "noch nie"}</b>`;
+  $("apSenden").disabled = !w.apotheke_email;
+}
+async function apothekeSenden(neu = []) {
+  try {
+    const v = await api("POST", "api/apotheke/pruefen", {neu, vorschau: true});
+    const ok = await frage(`<b>An:</b> ${esc(v.an)}${v.kopie ? `<br><b>Kopie:</b> ${esc(v.kopie)}` : ""}<br>` +
+      `<b>Betreff:</b> ${esc(v.betreff)}<br><br><div style="white-space:pre-wrap;font-size:15px;max-height:45vh;overflow:auto;background:#f5f5f5;padding:10px;border-radius:8px">${esc(v.text)}</div>` +
+      `<div class="info" style="margin-top:8px">Anhang: Medikationsplan (PDF)</div>`,
+      [{text: "📧 Senden", wert: true, klasse: "primaer"}, {text: "Abbrechen", wert: null}]);
+    if (!ok) return;
+    melden("apMeldung", "Sende …");
+    const r = await api("POST", "api/apotheke/pruefen", {neu});
+    melden("apMeldung", `✅ Medikationsplan an ${r.an} geschickt – die Antwort kommt an deine E-Mail.`);
+  } catch (e) { melden("apMeldung", e.message, true); }
+}
+$("apSpeichern").onclick = async () => {
+  try {
+    const r = await api("POST", "api/einstellungen", {apotheke_name: $("apName").value, apotheke_email: $("apEmail").value.trim(),
+      apotheke_telefon: $("apTelefon").value, beratung_erinnern: $("apErinnern").checked});
+    apothekeZeigen(r.werte); melden("apMeldung", "Gespeichert");
+  } catch (e) { melden("apMeldung", e.message, true); }
+};
+$("apSenden").onclick = () => apothekeSenden();
+$("apGemacht").onclick = async () => {
+  const r = await api("POST", "api/apotheke/beratung", {});
+  apothekeZeigen(r.werte); melden("apMeldung", "Vermerkt – die nächste Erinnerung kommt in einem Jahr.");
+};
+async function neuesMedikamentHinweis(mid, name) {
+  if (apoWerte.apotheke_email) {
+    const a = await frage(`<b>Neues Medikament: ${esc(name)}</b><br><br>Passt es zu deinen anderen Medikamenten? ` +
+      `Lass es von deiner Apotheke auf Wechselwirkungen prüfen.`,
+      [{text: "📧 Plan an die Apotheke senden", wert: "senden", klasse: "primaer"}, {text: "Später", wert: null}]);
+    if (a) apothekeSenden([mid]);
+  } else {
+    const a = await frage(`<b>Neues Medikament: ${esc(name)}</b><br><br>Wechselwirkungen mit Arzt oder Apotheke klären. ` +
+      `Trägst du deine Stammapotheke ein, kann die App ihr den Plan direkt zur Prüfung schicken.`,
+      [{text: "Apotheke eintragen", wert: "eintragen", klasse: "primaer"}, {text: "OK", wert: null}]);
+    if (a) $("apothekeKarte").scrollIntoView({behavior: "smooth", block: "start"});
+  }
+}
+
 // ---------------- Ärzte & Rezepte ----------------
-let aerzteDaten = [], rezeptFuer = null, zonenDaten = [], personGesetzt = true;
+let aerzteDaten = [], rezeptFuer = null, zonenDaten = [], personGesetzt = true, dauerAnzahl = 0, apoWerte = {};
 function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ""; }
 async function ladeAerzte() {
   const j = await api("GET", "api/aerzte");
   aerzteDaten = j.aerzte; zonenDaten = j.zonen || []; personGesetzt = j.person_gesetzt;
+  dauerAnzahl = j.dauermedikamente || 0;
   const e = await api("GET", "api/einstellungen").catch(() => null);
   const w = e ? e.werte : {};
+  apothekeZeigen(w);
   $("rezeptRegel").innerHTML = !j.mail ? "⚠️ Für E-Mails bitte zuerst den SMTP-Server in der Add-on-Konfiguration eintragen."
     : w.rezept_aktiv ? `Automatisch: Reicht ein Medikament nur noch ${w.rezept_ab_tage} Tage (oder liegt unter dem Mindestbestand), geht eine Rezeptanforderung an den Arzt – mit allem, was in ${w.rezept_vorlauf_tage} Tagen ausläuft. Ändern unter Einstellen.`
     : "Automatische Rezeptanforderung ist aus (Einstellen → Vorrat).";
@@ -1246,7 +1316,8 @@ $("mSpeichern").onclick = async () => {
     const mid = id || r.id;
     if (fotoNeu) await fotoSenden(mid, fotoNeu);
     else if (fotoEntfernen && id) await api("DELETE", `api/medikamente/${id}/foto`);
-    melden("mMeldung", "Gespeichert"); medBearbeiten(null); ladeMedikamente();
+    melden("mMeldung", "Gespeichert"); medBearbeiten(null); await ladeMedikamente();
+    if (!id) neuesMedikamentHinweis(mid, body.name);
   } catch (e) { melden("mMeldung", e.message, true); }
 };
 

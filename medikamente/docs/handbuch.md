@@ -495,6 +495,29 @@ geht für jeden Arzt eine solche Test-Mail auf einmal raus.
 **Letzte Anforderungen** listet, was wann an wen ging (✅ gesendet,
 ❌ Fehler mit Grund).
 
+### 8.6 Apotheke & Wechselwirkungen
+
+Die App prüft **nicht selbst** auf Wechselwirkungen – dafür braucht es die
+lizenzierte Arzneimitteldatenbank, mit der Apotheken und Praxen arbeiten; eine
+selbst gebaute Prüfung wäre lückenhaft und würde falsche Sicherheit geben.
+Stattdessen bringt sie den Plan schnell zur **Apotheke**:
+
+- Unter **Vorrat → Apotheke & Wechselwirkungen** die **Stammapotheke** mit
+  E-Mail und Telefon eintragen.
+- **📧 Plan zur Prüfung senden** – zeigt die Mail als Vorschau und schickt den
+  Medikationsplan (PDF, mit dem einscannbaren Code) mit der Bitte, alle
+  Medikamente auf Wechselwirkungen zu prüfen. Kopie an die eigene E-Mail,
+  die Antwort der Apotheke kommt dorthin.
+- **Neues Medikament:** Nach dem Anlegen fragt die App, ob der Plan gleich zur
+  Prüfung an die Apotheke gehen soll; das neue Medikament steht dann in der
+  Mail ganz oben („ich bekomme neu: …“).
+- **Medikationsberatung:** Wer mindestens **5 Dauermedikamente** nimmt, hat
+  einmal im Jahr Anspruch auf die kostenlose *erweiterte
+  Medikationsberatung bei Polymedikation* in der Apotheke. Die App erinnert
+  daran, wenn die letzte Prüfung über ein Jahr zurückliegt (abschaltbar) –
+  mit den Knöpfen **📧 Plan an die Apotheke** und **✅ Schon gemacht**.
+  **✅ Beratung heute gemacht** vermerkt das Datum von Hand.
+
 ---
 
 ## 9. Der Einnahmeplan
