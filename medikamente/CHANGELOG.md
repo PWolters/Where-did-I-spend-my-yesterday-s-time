@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.25.1
+- Ärztehaus: Teilen sich mehrere Ärzte eine Zone, wird nicht geraten – eine Mitteilung fragt „Bei welchem Arzt warst du?“ (Knopf je Arzt); nur dort gilt die Karte als eingelesen. Bis zur Antwort gehen an diesem Tag keine Mails an diese Ärzte
+
 ## 1.25.0
 - Ärzte: **Zone der Praxis** – wer mindestens 2 Minuten in der Zone ist (Standort der `person`-Entität), hat die Versichertenkarte für dieses Quartal eingelesen
 - Ist dabei ein Rezept fällig, fragt eine Mitteilung „Rezept mitgenommen“ oder „Per Mail anfordern“; die automatische Mail an diesem Tag entfällt

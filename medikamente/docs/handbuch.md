@@ -459,6 +459,11 @@ merkt sich die App beim Arzt, wann die Karte **zuletzt eingelesen** wurde.
   **💳 Karte bei … vermerkt**. Ist gerade ein Rezept fällig, fragt sie
   **✅ Rezept mitgenommen** oder **📧 Per Mail anfordern**; die automatische
   Mail entfällt an diesem Tag, damit nichts doppelt angefordert wird.
+  **Ärztehaus:** Haben mehrere Ärzte dieselbe Zone, fragt die Mitteilung
+  **Bei welchem Arzt warst du?** mit einem Knopf je Arzt – nur dort gilt die
+  Karte als eingelesen. Bis zur Antwort gehen an diesem Tag keine Mails an
+  diese Ärzte; alternativ in der App beim richtigen Arzt **💳 Heute
+  eingelesen**.
   Voraussetzungen: eine Zone für die Praxis (Home Assistant → Einstellungen →
   Bereiche, Labels & Zonen → Zonen, Praxis auf der Karte markieren, Radius
   z. B. 50 m), unter **Einstellen → Mitteilungen** die eigene Person und in
