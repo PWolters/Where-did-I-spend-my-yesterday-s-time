@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.26.0
+- **aut idem** je Medikament („nicht austauschen“): steht in der Rezeptanforderung, im Medikationsplan (rot unter dem Namen, erklärt in der Fußnote), im BMP-Code-Hinweis und in der Vorratsliste
+- Medikationsplan etwas kompakter – Tabelle und Fußnote bleiben auf Seite 1
+
 ## 1.25.3
 - Medikationsplan: Tablettenfotos werden **freigestellt** (auf die Tablette zugeschnitten) und nur noch so hoch wie Name und Einheit – die Zeilen werden durch Fotos nicht mehr höher, die Tabelle bleibt auf Seite 1
 

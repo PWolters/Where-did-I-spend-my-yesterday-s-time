@@ -273,6 +273,8 @@
         <label class="feld">Verschreibt <select id="mArzt"></select></label>
         <label class="feld">Mindestbestand (Stück) <input type="text" id="mMindest" inputmode="decimal" placeholder="leer = nach Reichweite"></label>
       </div>
+      <label class="schalter"><input type="checkbox" id="mAutIdem"> <span><b>aut idem</b> – nicht gegen ein anderes Präparat austauschen</span></label>
+      <div class="info" style="margin:-4px 0 10px">Steht so in der Rezeptanforderung und im Medikationsplan, damit die Praxis das Aut-idem-Kreuz setzt und die Apotheke genau dieses Präparat abgibt.</div>
       <div class="feld" style="margin-bottom:4px">Einnahme in Bezug auf die Mahlzeit</div>
       <div class="reihe">
         <label class="feld">Min. <b>vor</b> der Mahlzeit <input type="text" id="mNachher" inputmode="numeric" value="0" placeholder="z. B. 30"></label>
@@ -973,6 +975,7 @@ async function ladeMedikamente() {
         ${m.aktiv ? "" : `<span class="abzeichen">inaktiv</span>`}</div>
       <div class="info">${vorrat}</div>
       ${m.arzt_id ? `<div class="info">Verschreibt: ${esc((aerzteDaten.find(a => a.id === m.arzt_id) || {}).name || "?")}${m.mindestbestand !== null && m.mindestbestand !== undefined ? ` · Mindestbestand ${zahl(m.mindestbestand)}` : ""}</div>` : ""}
+      ${m.aut_idem ? `<div class="info"><b>aut idem</b> – nicht austauschen</div>` : ""}
       ${m.angefordert_am ? `<div class="info" style="color:#1565c0">📧 Rezept angefordert am ${datumKurz(m.angefordert_am)}</div>` : ""}
       ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min) ? `<div class="info">Einnahme ${mahlzeitText(m.essen_vorher_min, m.essen_nachher_min)}</div>` : ""}
       ${(m.pzn || []).map(z => `<div class="info" style="display:flex;align-items:center;gap:8px;margin-top:4px">PZN ${esc(z.pzn)}${z.packung ? ` (${zahl(z.packung)} St.)` : ""}
@@ -1217,6 +1220,7 @@ function medBearbeiten(id) {
   $("mArzt").innerHTML = `<option value="">– kein Arzt –</option>` +
     aerzteDaten.map(a => `<option value="${a.id}">${esc(a.name)}</option>`).join("");
   $("mArzt").value = m.arzt_id || ""; $("mMindest").value = m.mindestbestand ?? "";
+  $("mAutIdem").checked = !!m.aut_idem;
   $("mVorher").value = m.essen_vorher_min || 0; $("mNachher").value = m.essen_nachher_min || 0;
   mahlzeitVorschau();
   $("mHinweis").value = m.hinweis || "";
@@ -1233,7 +1237,8 @@ $("mSpeichern").onclick = async () => {
   const body = {name: $("mName").value, staerke: $("mStaerke").value, einheit: $("mEinheit").value,
                 vorrat: $("mVorrat").value, packung: $("mPackung").value,
                 essen_vorher_min: $("mVorher").value, essen_nachher_min: $("mNachher").value,
-                hinweis: $("mHinweis").value, arzt_id: $("mArzt").value, mindestbestand: $("mMindest").value};
+                hinweis: $("mHinweis").value, arzt_id: $("mArzt").value, mindestbestand: $("mMindest").value,
+                aut_idem: $("mAutIdem").checked};
   if (id) body.aktiv = true;
   if (!id && $("mPzn").value) body.pzn = $("mPzn").value;
   try {

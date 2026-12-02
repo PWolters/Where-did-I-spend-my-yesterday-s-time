@@ -93,6 +93,8 @@ def medikament_xml(m, mengen, tage_text, mahlzeit, pzn):
         hinweise.insert(0, tage_text)
     if mahlzeit:
         hinweise.append(mahlzeit.replace(" der Mahlzeit", " d. Mahlzeit"))
+    if m.get("aut_idem"):
+        hinweise.append("aut idem")
     if m.get("hinweis"):
         hinweise.append(m["hinweis"])
     attr["i"] = _latin1("; ".join(hinweise), 80)

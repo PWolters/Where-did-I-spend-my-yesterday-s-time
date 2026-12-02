@@ -169,7 +169,8 @@ class Datenbank:
         for spalte, typ in (("foto", "TEXT"),            # Version des Fotos
                             ("arzt_id", "INTEGER"),      # wer verschreibt
                             ("mindestbestand", "REAL"),  # Stück; leer = nur nach Reichweite
-                            ("angefordert_am", "TEXT")):  # Rezept angefordert, Antwort offen
+                            ("angefordert_am", "TEXT"),  # Rezept angefordert, Antwort offen
+                            ("aut_idem", "INTEGER NOT NULL DEFAULT 0")):  # Austausch ausgeschlossen
             if spalte not in spalten:
                 self._con.execute(f"ALTER TABLE medikamente ADD COLUMN {spalte} {typ}")
         spalten = {z["name"] for z in self._con.execute("PRAGMA table_info(aerzte)")}
@@ -283,7 +284,7 @@ class Datenbank:
 
     FELDER_MEDIKAMENT = ("name", "staerke", "einheit", "vorrat", "packung",
                          "essen_vorher_min", "essen_nachher_min", "hinweis", "aktiv",
-                         "arzt_id", "mindestbestand")
+                         "arzt_id", "mindestbestand", "aut_idem")
     FELDER_ARZT = ("name", "praxis", "email", "telefon", "anrede", "hinweis",
                    "vertretung_name", "vertretung_email", "vertretung_telefon",
                    "karte_am", "karte_noetig", "zone")

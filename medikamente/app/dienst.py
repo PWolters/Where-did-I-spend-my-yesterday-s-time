@@ -1416,6 +1416,8 @@ class Dienst:
             stand = f"noch {zahl(m['vorrat'])} {einheit_plural(m['einheit'], m['vorrat'])}"
             if m.get("leer_am"):
                 stand += f", reicht bis ca. {datetime.strptime(m['leer_am'], '%Y-%m-%d').strftime('%d.%m.%Y')}"
+            if m.get("aut_idem"):
+                teile.append("aut idem – bitte nicht austauschen")
             zeilen.append("• " + ", ".join(teile) + f" ({stand})")
         if urlaub["modus"] == "im_urlaub":
             anrede = "Guten Tag"

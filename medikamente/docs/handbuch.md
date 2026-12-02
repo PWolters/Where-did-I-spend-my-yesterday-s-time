@@ -319,6 +319,7 @@ Eintrag, **✎** ändert Beginn und Ende einer Schlafphase.
 | Packungsgröße | Stück je Packung, für **+1 Packung** |
 | Verschreibt | der Arzt, bei dem das Rezept angefordert wird ([Kapitel 8](#8-ärzte-und-rezepte)) |
 | Mindestbestand | optional: darunter wird das Rezept angefordert, auch wenn die Reichweite noch reicht |
+| aut idem | nicht gegen ein anderes Präparat austauschen – steht in der Rezeptanforderung („aut idem – bitte nicht austauschen“) und im Medikationsplan, damit die Praxis das Aut-idem-Kreuz setzt |
 | Min. vor / nach der Mahlzeit | wie im Beipackzettel ([Kapitel 5](#5-einnahme-und-essen)) |
 | Hinweis | erscheint in der Erinnerung und im Plan, z. B. „zum Essen“ |
 | Foto der Tablette / Kapsel | aufnehmen oder aus Mediathek/Dateien wählen |

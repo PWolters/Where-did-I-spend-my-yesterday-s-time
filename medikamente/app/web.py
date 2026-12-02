@@ -130,6 +130,7 @@ def _medikament_daten(daten):
         "hinweis": str(daten.get("hinweis") or "").strip()[:200],
         "arzt_id": int(daten["arzt_id"]) if str(daten.get("arzt_id") or "").strip() else None,
         "mindestbestand": _zahl(daten.get("mindestbestand"), "Mindestbestand", 0, 100000, leer_erlaubt=True),
+        "aut_idem": 1 if daten.get("aut_idem") else 0,
     }
 
 

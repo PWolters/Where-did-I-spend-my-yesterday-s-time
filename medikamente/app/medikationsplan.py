@@ -309,7 +309,8 @@ def _name_zelle(db, m):
     if bild and len(name) > 20:
         # Mit Foto ist die Spalte schmaler – lange Namen an „/“ bzw. „-“ umbrechen statt mitten im Wort
         name = name.replace("/", "/<br/>").replace("-", "-<br/>")
-    text = Paragraph(f"<b>{name}</b><br/><font size=9 color='#555555'>{m['einheit']}</font>", ZELLE)
+    zusatz = " · <font color='#b71c1c'><b>aut idem</b></font>" if m.get("aut_idem") else ""
+    text = Paragraph(f"<b>{name}</b><br/><font size=9 color='#555555'>{m['einheit']}{zusatz}</font>", ZELLE)
     if not bild:
         return text
     t = Table([[bild, text]], colWidths=[FOTO_KANTE + 2 * mm, None])
@@ -540,8 +541,8 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
             ("RIGHTPADDING", (0, 0), (0, -1), 2),
             ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#b0bec5")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("TOPPADDING", (0, 0), (-1, -1), 5),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
+            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
         ]
         for i in range(1, len(daten)):
             if i % 2 == 0:
@@ -557,9 +558,10 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
         t.setStyle(TableStyle(stil))
         teile.append(t)
         teile.append(Spacer(1, 2 * mm))
-        teile.append(Paragraph("Zahlen = Anzahl je Einnahme (z. B. ½ = eine halbe Tablette). "
-                               "Summe = Stück am Tag je Medikament bzw. je Uhrzeit; unten rechts alle "
-                               "Stück am Tag zusammen.", KLEIN))
+        teile.append(Paragraph("Zahlen = Stück je Einnahme (½ = halbe Tablette) · Summe = Stück am Tag je "
+                               "Medikament bzw. je Uhrzeit, unten rechts alle zusammen"
+                               + (" · <b>aut idem</b> = nicht gegen ein anderes Präparat austauschen"
+                                  if any(z["medikament"].get("aut_idem") for z in zeilen) else ""), KLEIN))
         teile.extend(zeitachse(db, pers, breite, nummern))
     else:
         teile.append(Paragraph("Es sind keine Einnahmezeiten hinterlegt.", TEXT))
@@ -571,7 +573,7 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
         for m in bedarf:
             hinweise = [h for h in (
                 mahlzeit_text(m["essen_vorher_min"], m["essen_nachher_min"]),
-                m["hinweis"]) if h]
+                m["hinweis"], "<b>aut idem</b> – nicht austauschen" if m.get("aut_idem") else "") if h]
             daten.append([Paragraph(f"<b>{m['name']}</b> ({einheit_plural(m['einheit'], 2)})", ZELLE),
                           Paragraph(m["staerke"] or "", ZELLE),
                           Paragraph("<br/>".join(hinweise), ZELLE)])
