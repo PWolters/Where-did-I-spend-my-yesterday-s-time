@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.27.1
+- Fertige Images (aarch64, amd64) aus der GitHub Container Registry – Installation und Updates in Sekunden statt Minuten, kein Bauen mehr auf dem eigenen Gerät
+- Knopf „Repository zu Home Assistant hinzufügen“ in README und Dokumentation
+
 ## 1.27.0
 - **Apotheke & Wechselwirkungen** (Vorrat): Stammapotheke mit E-Mail und Telefon; „📧 Plan zur Prüfung senden“ schickt den Medikationsplan (PDF) mit der Bitte um Prüfung auf Wechselwirkungen – mit Vorschau, Kopie an die eigene E-Mail
 - Neues Medikament angelegt → Hinweis „Lass es von deiner Apotheke auf Wechselwirkungen prüfen“, mit Knopf zum Senden
