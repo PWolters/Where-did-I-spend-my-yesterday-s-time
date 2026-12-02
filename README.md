@@ -1,6 +1,6 @@
 # Peter Wolters – Home Assistant Add-ons
 
-Eigene Add-ons für Home Assistant. · *My own add-ons for Home Assistant – English summary below.*
+Eigene Apps (Add-ons) für Home Assistant. · *My own add-ons for Home Assistant – English summary below.*
 
 [![Buy me a beer](https://img.buymeacoffee.com/button-api/?text=Buy%20me%20a%20beer&emoji=%F0%9F%8D%BA&slug=don_pedrito&button_colour=FFDD00&font_colour=000000&font_family=Cookie&outline_colour=000000&coffee_colour=ffffff)](https://www.buymeacoffee.com/don_pedrito)
 
@@ -13,7 +13,10 @@ Eigene Add-ons für Home Assistant. · *My own add-ons for Home Assistant – En
 
 ## Installation
 
-Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories → hinzufügen:
+[![Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FPWolters%2Fha-addons)
+
+Ein Klick öffnet in deinem Home Assistant den Dialog zum Hinzufügen. Oder von Hand:
+Einstellungen → Apps → App-Store → ⋮ → Repositories → hinzufügen:
 
 ```
 https://github.com/PWolters/ha-addons
@@ -36,7 +39,9 @@ Add-ons for Home Assistant. The user interfaces and documentation are in German;
 
 ### Installation
 
-Settings → Add-ons → Add-on Store → ⋮ → Repositories → add `https://github.com/PWolters/ha-addons`.
+[![Add repository to Home Assistant](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FPWolters%2Fha-addons)
+
+Or manually: Settings → Apps → App store → ⋮ → Repositories → add `https://github.com/PWolters/ha-addons`.
 
 Some features are specific to Germany (PZN, securPharm codes, links to German package-leaflet search).
 

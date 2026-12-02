@@ -9,6 +9,8 @@ Medikationsplan und Arztbericht als PDF – anzeigen, drucken, mailen.
 
 <img src="docs/bilder/heute_oben.png" width="260" alt="Heute"> <img src="docs/bilder/heute_essen.png" width="260" alt="Essen"> <img src="docs/bilder/vorrat_eintrag.png" width="260" alt="Vorrat">
 
+[![Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FPWolters%2Fha-addons)
+
 **Dokumentation:** [Kurzanleitung](docs/kurzanleitung.md) ·
 [Handbuch](docs/handbuch.md) · [Einrichtung & Technik](DOCS.md) ·
 [Änderungen](CHANGELOG.md)

@@ -17,3 +17,9 @@ COPY app /app
 WORKDIR /app
 
 CMD ["python3", "-u", "/app/main.py"]
+
+LABEL \
+    org.opencontainers.image.title="Home Assistant App: Medikamente" \
+    org.opencontainers.image.description="Medikamentenpläne mit eskalierenden Erinnerungen, Vorrat, Rezepten und Tagebuch" \
+    org.opencontainers.image.source="https://github.com/PWolters/ha-addons" \
+    org.opencontainers.image.licenses="MIT"

@@ -42,10 +42,13 @@ Home Assistant.
 
 ## Installation
 
-1. **Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories** und
-   `https://github.com/PWolters/ha-addons` hinzufügen.
-2. **Medikamente** installieren und starten. Die Erstinstallation dauert
-   etwas länger (Texterkennung und PDF-Werkzeuge werden mitinstalliert).
+1. Repository hinzufügen – per Klick:
+   [![Repository zu Home Assistant hinzufügen](https://my.home-assistant.io/badges/supervisor_add_addon_repository.svg)](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2FPWolters%2Fha-addons)
+   oder von Hand unter **Einstellungen → Apps → App-Store → ⋮ → Repositories**
+   `https://github.com/PWolters/ha-addons` eintragen.
+2. **Medikamente** installieren und starten. Das fertige Paket wird
+   heruntergeladen (für 64-Bit-ARM wie Raspberry Pi 4/5 und Home Assistant
+   Green sowie für x86-64).
 3. **In der Seitenleiste anzeigen** einschalten. Die App erscheint als
    **Medikamente** – auch in der Companion-App.
 
