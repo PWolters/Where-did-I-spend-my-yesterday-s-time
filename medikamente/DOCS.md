@@ -1,303 +1,229 @@
-# Medikamente
+# Medikamente – Einrichtung & Technik
 
 Medikamentenpläne für eine oder mehrere Personen im Haushalt – mit
-Einnahme-Erinnerungen, die sich steigern, bis jemand reagiert. Dazu
-Vorratszählung, ein On/Off-Tagebuch für die Beweglichkeit und ein PDF-Bericht
-für die Ärztin oder den Arzt.
+Erinnerungen, die sich steigern, bis jemand reagiert, Vorrat mit
+Packungs-Scan, automatischer Rezeptanforderung, On/Off-Tagebuch,
+Medikationsplan und Arztbericht als PDF.
 
-> **Wichtig:** Das Add-on ist eine Erinnerungshilfe, kein Medizinprodukt.
+**Bedienung:** [Kurzanleitung](https://github.com/PWolters/ha-addons/blob/main/medikamente/docs/kurzanleitung.md) ·
+[Handbuch mit Bildern](https://github.com/PWolters/ha-addons/blob/main/medikamente/docs/handbuch.md) ·
+[Änderungen](https://github.com/PWolters/ha-addons/blob/main/medikamente/CHANGELOG.md)
+
+Diese Seite beschreibt Installation, Konfiguration und die Anbindung an
+Home Assistant.
+
+> **Wichtig:** Das Add-on ist eine Erinnerungshilfe, **kein Medizinprodukt**.
 > Es läuft nur, solange Home Assistant läuft. Fällt der Server, das Netz oder
 > das Handy aus, kommen keine Erinnerungen. Als Rückfallebene empfiehlt sich
 > zusätzlich ein unabhängiger Wecker, z. B. die Medikamente-Funktion in Apple
 > Health. Dosis, Zeiten und Abstände zum Essen bestimmt der ärztliche Plan.
+> Die Software wird ohne Gewähr bereitgestellt (MIT-Lizenz).
 
-## Mehrere Personen
+## Inhalt
 
-Jede Person hat ein eigenes **Profil** mit eigenen Medikamenten, eigenem Plan,
-Tagebuch, Bericht und eigenen Einstellungen (Ziele und Eskalationsstufen).
-Ein Profil gehört zu einem Home-Assistant-Benutzer: Wer die App öffnet, sieht
-**nur sein eigenes Profil**. Beim ersten Öffnen legt jeder Benutzer sein
-Profil an. Daten aus einer Version vor 1.4.0 werden als Profil übernommen,
-das der erste Benutzer per Knopf **übernehmen** kann.
+- [Installation](#installation)
+- [Erste Einrichtung](#erste-einrichtung)
+- [iPhone und Apple Watch](#iphone-und-apple-watch)
+- [Konfiguration des Add-ons](#konfiguration-des-add-ons)
+- [E-Mail (SMTP)](#e-mail-smtp)
+- [Drucken](#drucken)
+- [Durchsage](#durchsage)
+- [Anruf über ha-sip](#anruf-über-ha-sip)
+- [WhatsApp](#whatsapp)
+- [Mehrere Personen und Master](#mehrere-personen-und-master)
+- [Sensoren](#sensoren)
+- [Ereignisse](#ereignisse)
+- [Befehle per hassio.addon_stdin](#befehle-per-hassioaddon_stdin)
+- [Beispiel: Kachel „Essen“ im Dashboard](#beispiel-kachel-essen-im-dashboard)
+- [Datenschutz](#datenschutz)
+- [Daten und Sicherung](#daten-und-sicherung)
+- [Fehlersuche](#fehlersuche)
+- [Lizenz](#lizenz)
 
-Damit jede Person ihr eigenes Profil hat, braucht sie einen eigenen
-HA-Benutzer (Einstellungen → Personen). Man kann sich gegenseitig als
-**Kontakt** eintragen und dann bei der Stufe „Kontakte“ für den anderen
-bestätigen, ohne dessen Plan zu sehen.
+## Installation
 
-## Bedienung
+1. **Einstellungen → Add-ons → Add-on Store → ⋮ → Repositories** und
+   `https://github.com/PWolters/ha-addons` hinzufügen.
+2. **Medikamente** installieren und starten. Die Erstinstallation dauert
+   etwas länger (Texterkennung und PDF-Werkzeuge werden mitinstalliert).
+3. **In der Seitenleiste anzeigen** einschalten. Die App erscheint als
+   **Medikamente** – auch in der Companion-App.
 
-Das Add-on erscheint in der Seitenleiste als **Medikamente** und ist so auch
-in der Companion-App auf dem iPhone erreichbar. Die Knöpfe sind bewusst groß.
+## Erste Einrichtung
 
-- **Heute** – was jetzt fällig ist (ein Tipp auf **Genommen** bestätigt
-  alles Fällige), Beweglichkeit eintragen, Übersicht des Tages, zusätzliche
-  Einnahme (Bedarfsdosis) eintragen. Einzelne Einnahmen lassen sich abhaken,
-  auslassen oder zurücksetzen.
-- **Tagebuch** – die Einträge der letzten 7 Tage.
-- **Vorrat** – Medikamente anlegen: Name, Stärke, Einheit, Vorrat,
-  Packungsgröße, Abstände zum Essen und Hinweis. **+1 Packung** nach dem
-  Einkauf, **Vorrat zählen** zum Korrigieren.
-- **Plan** – Einnahmezeiten mit Menge (auch ½ oder ¼) und Wochentagen.
-- **Bericht** – PDF für einen Zeitraum, außerdem jede Erinnerungsstufe zum
-  Testen.
-- **Einstellen** – Name, und aus Listen deines Home Assistant: an welches
-  Handy die Erinnerungen gehen, deine `person`-Entität, Sprachausgabe,
-  Lautsprecher (Sonos zuerst, erkannt an der Sonos-Integration oder am Label
-  „SONOS“), Kontakte und WhatsApp. Außerdem die Eskalationsstufen, der Anruf,
-  Vorratswarnung und Tagebuch-Abfrage. Gilt sofort, ohne Neustart.
+1. App öffnen → Namen eingeben → Profil wird angelegt.
+2. **Einstellen → Mitteilungen:** eigenes Handy (`notify.mobile_app_…`) und
+   eigene `person`-Entität wählen.
+3. **Einstellen → Profil:** Nachname, Geburtsdatum, eigene E-Mail.
+4. Medikamente anlegen (**Vorrat**, am einfachsten per Packungs-Scan) und
+   Einnahmezeiten eintragen (**Plan**).
+5. **Bericht → Erinnerungen testen:** jede Stufe einmal ausprobieren.
 
-## Packung scannen
+Alles Weitere zur Bedienung steht im
+[Handbuch](https://github.com/PWolters/ha-addons/blob/main/medikamente/docs/handbuch.md).
 
-Im Reiter **Vorrat** öffnet **📷 Packung scannen** die Kamera. Den Strichcode
-mit „PZN“ oder den quadratischen Code (DataMatrix, securPharm) in den Rahmen
-halten – sobald er erkannt ist, schließt sich die Kamera von selbst. Steht die
-Live-Kamera nicht zur Verfügung, geht es über **Foto aufnehmen** (möglichst
-nah, gerade und ohne Spiegelung). Aus dem
-quadratischen Code liest die App zusätzlich Verfallsdatum und Charge. Ist kein
-Code lesbar, lässt sich die PZN auch eintippen („… oder PZN eintippen“).
+## iPhone und Apple Watch
 
-- **Bekannte Packung:** Die App zeigt das Medikament; ein Tipp bucht die
-  Packung in den Vorrat.
-- **Neue PZN:** **📷 Vorderseite fotografieren** – die Texterkennung liest
-  Name, Stärke, Darreichungsform und Stückzahl und füllt das Formular vor; bitte
-  mit der Packung vergleichen und speichern. Alternativ **Ohne Foto anlegen**
-  oder einem vorhandenen Medikament zuordnen – praktisch, wenn die
-  Apotheke einen anderen Hersteller ausgibt. Die Packungsgröße wird je PZN
-  gemerkt.
+| Was | Wo |
+|---|---|
+| Mitteilungen mit Ton | iPhone-Einstellungen → Mitteilungen → Home Assistant → **Töne** an |
+| Kritischer Alarm (Stufe 2) auch im Stumm-/Fokus-Modus | dort **Kritische Hinweise** an |
+| Erste Erinnerung trotz Fokus | dort **Zeitkritische Mitteilungen** an |
+| Apple Watch | Watch-App → Mitteilungen → Home Assistant → **iPhone spiegeln**; die Watch bekommt Mitteilungen, wenn das iPhone gesperrt ist |
+| Eigene Töne | Companion-App → Einstellungen → Mitteilungen → Töne: **Systemtöne importieren** (danach iPhone neu starten) oder eigene WAV-Dateien (32 Bit Float, 48 kHz) importieren |
 
-Einen frei zugänglichen Dienst, der zu einer PZN den Namen liefert, gibt es
-nicht (die Daten sind bei der IFA lizenziert); deshalb kommt der Vorschlag vom
-Foto. Die Texterkennung (Tesseract) läuft im Add-on selbst, das Foto geht nicht
-ins Internet und wird nicht gespeichert. **📋 PZN kopieren**
-legt die PZN in die Zwischenablage; **📄 Beipackzettel suchen** macht das
-ebenfalls und öffnet die Beipackzettel-Suche der Apotheken Umschau, wo sie
-nur noch eingefügt werden muss. Der Code wird im Browser gelesen (zxing-wasm, im
-Add-on enthalten), das Foto verlässt das Gerät nicht.
+Die Töne trägt jede Person unter **Einstellen → Eskalation** als Dateinamen
+ein (`default` = Dreiklang): „Ton der ersten Erinnerung“ sowie „Ton beim
+kritischen Push“ mit Lautstärke. **▶ Ausprobieren** sendet sofort einen Test.
 
-## Erinnerung und Eskalation
+Unter Android läuft der kritische Alarm über den Kanal `alarm_stream`.
 
-Jede Einnahmezeit wird so lange erinnert, bis sie bestätigt, verschoben oder
-ausgelassen ist. Die Minuten zählen ab der geplanten Zeit:
+## Konfiguration des Add-ons
 
-| Stufe | Standard | Was passiert |
-|---|---|---|
-| 1 Erinnerung | sofort | Push mit **Genommen**, **In 10 Min.** und **Auslassen** |
-| 2 Kritisch | 10 Min. | Kritischer Push – klingelt auch im Fokus- und Stumm-Modus, auf iPhone und Watch |
-| 3 Durchsage | 20 Min. | Ansage über die gewählten Lautsprecher (nur wenn du zu Hause bist) |
-| 4 Anruf | 30 Min. | Anruf über ha-sip: „1“ = genommen, „2“ = später |
-| 5 Kontakte | 45 Min. | Kritischer Push an die Kontakte, die **für dich bestätigen** können |
-
-Die Minuten stellt jede Person unter **Einstellen → Eskalation** selbst ein. Der Zeitstrahl
-**„So läuft eine Erinnerung ab“** zeigt dabei sofort, wann was passiert.
-Zwischen den Stufen wird der Push wiederholt („Wiederholen alle“). Nach
-„Verpasst nach“ wird die Einnahme als **verpasst** eingetragen. **Später**
-verschiebt die ganze Kette.
-
-Stufen mit `0` Minuten sind ausgeschaltet. Durchsage, Anruf und Kontakte
-laufen nur, wenn die nötigen Felder ausgefüllt sind. Der Anruf geht direkt
-über ha-sip (Nummer im ha-sip-Format, z. B. `sip:+49171…@anbieter`) oder über
-ein eigenes Skript, das die Variablen `nachricht`, `prioritaet`, `person`,
-`geplant` und `medikamente` erhält.
-
-### WhatsApp
-
-Mit der Integration [ha-whatsapp](https://github.com/FaserF/ha-whatsapp)
-(`whatsapp.send_message`) kann das Add-on zusätzlich per WhatsApp erinnern.
-Eingestellt wird das im Reiter **Einstellen**:
-
-- **Meine Nummer** und **WhatsApp an mich**: gleich mit der ersten oder ab
-  der kritischen Erinnerung.
-- **Kontakte per WhatsApp**: Name und Nummer; sie bekommen bei der Stufe
-  „Kontakte“ eine Nachricht und später Bescheid, ob bestätigt oder verpasst.
-- Nummern international eingeben, z. B. `+49171…`.
-- Sind mehrere WhatsApp-Konten eingerichtet, wählst du aus, über welches gesendet wird.
-
-Bestätigt wird mit der Antwort **genommen** (auch „erledigt“), verschoben mit
-**später**. Ausgewertet werden nur kurze Antworten (bis drei Wörter) von
-Nummern, die in den letzten 4 Stunden zu dieser Einnahme erinnert wurden.
-Optional lassen sich Knöpfe verwenden – nicht jede WhatsApp-Version zeigt sie,
-dann kommt automatisch die normale Nachricht.
-
-Ist die Integration mit deinem eigenen WhatsApp-Konto verknüpft, sind
-Nachrichten „an dich selbst“ stumm. Dann WhatsApp besser nur für Kontakte
-nutzen oder der Integration eine eigene Nummer geben.
-
-### Abstand zum Essen
-
-Beim Medikament wird wie im Beipackzettel eingetragen, wann es im Bezug zur
-Mahlzeit genommen wird – z. B. „30 Minuten **vor** oder 1 Stunde **nach** der
-Mahlzeit“ (30 und 60). So steht es dann auch im Medikationsplan, im Bericht
-und in der Erinnerung.
-
-Daraus ergibt sich, wann nicht gegessen werden soll: Bei „nach der Mahlzeit“
-kommt vorher ein Hinweis („Jetzt nichts mehr essen“). Bei „vor der Mahlzeit“
-nennt die Erinnerung, ab wann die nächste Mahlzeit möglich ist, und nach
-Ablauf der Zeit kommt **Essen wieder möglich**.
-
-**Ärzte und Rezepte:** Unter *Vorrat → Ärzte & Rezepte* die Ärzte anlegen
-(E-Mail-Adresse für Rezeptanforderungen, Telefon, Anrede, Zusatztext wie
-„Bitte als E-Rezept auf die Karte“) und beim Medikament unter **Verschreibt**
-zuordnen; optional einen **Mindestbestand** in Stück eintragen.
-Reicht ein Medikament nur noch so lange wie unter *Einstellen → Vorrat*
-eingestellt (Standard 7 Tage) oder liegt es unter dem Mindestbestand, schickt
-das Add-on ab der Hinweis-Uhrzeit (bis 20 Uhr) eine **Rezeptanforderung per
-E-Mail** an diesen Arzt – mit allen seinen Medikamenten, die in den nächsten
-Tagen (Standard 10) auslaufen. Eine Kopie geht an die eigene E-Mail (Profil),
-Antworten der Praxis ebenfalls. Angeforderte Medikamente werden nicht erneut
-angefordert, bis der Vorrat wieder aufgefüllt ist. Hat der Arzt keine
-E-Mail-Adresse, kommt stattdessen eine Push-Nachricht zum Anrufen. Mit
-**📧 Rezept anfordern** geht es auch von Hand, mit Auswahl und Vorschau.
-Voraussetzung: SMTP-Server in der Add-on-Konfiguration.
-
-**Urlaub und Vertretung:** Beim Arzt lassen sich Urlaubszeiten (Praxis
-geschlossen) und eine Vertretung eintragen. Beginnt der Urlaub innerhalb der
-Vorlauf-Tage, wird schon jetzt alles angefordert, was bis Urlaubsende plus die
-eingestellte Reserve knapp würde – mit Begründung in der Mail. Während des
-Urlaubs geht die Anforderung an die Vertretung; ohne deren E-Mail kommt eine
-Push-Nachricht zum Anrufen (Vertretung bzw. Bereitschaftsdienst 116 117).
-
-**Master:** Der Eigentümer der Home-Assistant-Installation (der Benutzer, der
-HA eingerichtet hat) ist Master. Er sieht oben „👑 Ansicht von“ und kann damit
-jedes Profil öffnen und alles darin ändern – Medikamente, Plan, Vorrat,
-Einnahmen, Tagebuch, Einstellungen, PDFs. Ein Hinweis zeigt, wessen Daten
-gerade offen sind. Alle anderen sehen und ändern nur ihr eigenes Profil.
-
-**Medikationsplan (PDF)** enthält außerdem:
-- **Summen:** Stück am Tag je Medikament (Spalte „Summe“), je Uhrzeit (Zeile
-  unten) und in der Ecke alle Stück am Tag zusammen.
-- **Vorrat und Nachbestellung:** Restmenge, voraussichtliche Reichweite (nach
-  Plan) und – falls gescannt – den PZN-Strichcode, den die Apotheke direkt
-  einlesen kann. Knappe Medikamente sind rot.
-- **Code für Praxis und Apotheke:** ein DataMatrix-Code im Format des
-  bundeseinheitlichen Medikationsplans (BMP, Schema 2.5). Praxis- und
-  Apothekensoftware mit Medikationsplan-Modul kann damit den Plan einlesen.
-  Das Format verlangt Vor-, Nachname und Geburtsdatum – unter *Einstellen →
-  Profil* eintragen, sonst entfällt der Code. Ohne Arzneimitteldatenbank
-  stehen darin die eigenen Angaben (Name, Stärke, PZN falls gescannt);
-  bei mehr als vier Einnahmezeiten am Tag als Freitext mit Uhrzeiten.
-- **QR-Code zur App:** öffnet die Medikamenten-App in Home Assistant (nutzt
-  die externe bzw. interne URL aus den HA-Netzwerkeinstellungen).
-
-**Foto der Tablette / Kapsel:** Beim Medikament (Vorrat → Bearbeiten) lässt
-sich ein Foto aufnehmen. Es erscheint bei „Jetzt einnehmen“, in der Tagesliste,
-im Vorrat (antippen = groß) und klein im Medikationsplan. Die Fotos liegen im
-Add-on (`/data/fotos`) und sind in der Home-Assistant-Sicherung enthalten.
-
-Unter **Heute** zeigt die Karte **Essen**, ob gerade gegessen werden darf und
-bis wann, mit einer Zeitachse für den Tag. Sie rechnet mit den **tatsächlichen**
-Einnahmezeiten: Wird die 15-Uhr-Tablette erst um 15:20 genommen, verschiebt
-sich die Pause danach entsprechend. Noch offene Einnahmen zählen nach Plan
-(schraffiert); ist eine überfällig, gilt „jetzt“, bis sie genommen ist.
-
-### Kritische Hinweise auf dem iPhone
-
-Damit Stufe 2 auch im Stumm-Modus klingelt, muss die Companion-App kritische
-Hinweise senden dürfen: iPhone-Einstellungen → Mitteilungen → Home Assistant
-→ **Kritische Hinweise** an. Mit **Erinnerungen testen → Kritischer Push**
-lässt es sich prüfen.
-
-**Ton und Lautstärke** des kritischen Push stellt jede Person unter
-*Eskalation* ein. Eingetragen wird der Dateiname eines Tons der Companion-App
-(`default` = Dreiklang), z. B. einer der mitgelieferten Töne oder – nach
-*Companion-App → Einstellungen → Benachrichtigungen → Töne → System →
-Systemtöne importieren* und einem Neustart des iPhones – ein iPhone-Systemton.
-Eigene WAV-Dateien lassen sich dort ebenfalls importieren. **▶ Ausprobieren**
-schickt einen kritischen Test-Push mit dem eingetragenen Ton.
-
-## Konfiguration
-
-Fast alles wird je Person im Reiter **Einstellen** gepflegt. In der
-Add-on-Konfiguration stehen nur Werte, die für alle gelten:
+Fast alles stellt jede Person selbst im Reiter **Einstellen** ein (gilt sofort,
+ohne Neustart). In der Konfiguration des Add-ons stehen nur Werte für alle:
 
 | Option | Bedeutung |
 |---|---|
 | `ha_sip_addon` | Slug des ha-sip-Add-ons, meist `c7744bff_ha-sip` |
 | `tts_sprache` | Sprache der Ansagen und Anrufe, z. B. `de-DE` |
-| `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht (Standard: 5 Minuten vor oder nach der geplanten Zeit) |
+| `puenktlich_minuten` | Toleranz für „pünktlich“ im Bericht (Standard 5 Minuten vor oder nach der geplanten Zeit) |
 | `druckmodus` | `aus`, `ipp` (direkt an den Drucker) oder `cups` |
-| `drucker_uri` | Bei `ipp`, z. B. `ipp://192.168.1.50/ipp/print` |
-| `cups_server`, `cups_drucker` | Bei `cups`: Host:Port und Name der Warteschlange |
-| `smtp_server`, `smtp_port`, `smtp_verschluesselung` | Mailserver für den Versand (leer = kein Mailversand) |
+| `drucker_uri` | bei `ipp`, z. B. `ipp://192.168.1.50/ipp/print` |
+| `cups_server`, `cups_drucker` | bei `cups`: Host:Port und Name der Warteschlange |
+| `smtp_server`, `smtp_port`, `smtp_verschluesselung` | Mailserver (leer = kein Mailversand); Verschlüsselung `starttls`, `ssl` oder `keine` |
 | `smtp_benutzer`, `smtp_passwort` | Anmeldung am Mailserver |
 | `absender` | Absenderadresse; leer = SMTP-Benutzer, falls das eine Adresse ist |
-| `log_level` | Ausführlichkeit des Protokolls |
+| `log_level` | `debug`, `info`, `warning`, `error` |
 
-## On/Off-Tagebuch
+Nach Änderungen das Add-on neu starten.
 
-Drei Zustände: **ON** (gut beweglich), **OFF** (unbeweglich) und **ON mit
-Überbewegungen** (Dyskinesien), jeweils mit optionaler Notiz. Ein Eintrag gilt
-bis zum nächsten, höchstens 3 Stunden.
+## E-Mail (SMTP)
 
-**Schlaf** wird als Zeitraum erfasst: Der Knopf heißt „😴 Eingeschlafen“ bzw.
-„☀️ Aufgewacht“. Die Uhrzeit ist beim Eintragen vorbelegt und änderbar; im
-Reiter Tagebuch lassen sich Schlafphasen nachträglich bearbeiten oder löschen.
-Wer während einer Schlafphase ON/OFF/Überbewegungen einträgt, ist wach – die
-Phase endet dann automatisch. Eintragen geht über
-die Weboberfläche, über die Knöpfe der Tagebuch-Abfrage und per Automation.
+Gebraucht für: Medikationsplan und Bericht mailen, **Rezeptanforderungen**
+beim Arzt, Test-Mails. Typische Werte:
 
-## Bericht für den Arzt
+| Anbieter | Server | Port | Verschlüsselung | Hinweis |
+|---|---|---|---|---|
+| GMX | `mail.gmx.net` | 587 | starttls | |
+| Web.de | `smtp.web.de` | 587 | starttls | im Postfach „POP3/IMAP-Zugriff“ erlauben |
+| Gmail | `smtp.gmail.com` | 587 | starttls | App-Passwort (Zwei-Faktor-Anmeldung nötig) |
+| iCloud | `smtp.mail.me.com` | 587 | starttls | app-spezifisches Passwort |
+| T-Online | `securesmtp.t-online.de` | 465 | ssl | E-Mail-Passwort, nicht das Login-Passwort |
 
-Das PDF enthält den aktuellen Plan, die Einnahmetreue (pünktlich, verspätet
-mit Ø Verspätung, ausgelassen, verpasst, zusätzlich), die Anteile ON/OFF/
-Überbewegungen, eine Tagesübersicht (Beweglichkeit als farbiger Balken,
-Einnahmen als Marken), alle Einnahmen einzeln und die Notizen.
+Prüfen: **Einstellen → E-Mail-Versand → ✉️ Testen**. Schlägt es fehl, erklärt
+die App den Grund (Anmeldung, Port/Verschlüsselung, Servername).
+**🧪 Rezeptanforderungen als Test an mich** schickt je Arzt die Mail an die
+eigene Adresse, genau so, wie sie beim Arzt ankäme.
 
-## Medikationsplan
+Rezeptanforderungen gehen an die beim Arzt eingetragene Adresse, als Bcc an
+die eigene E-Mail (Profil); Antworten der Praxis gehen ebenfalls dorthin.
 
-Unter **Bericht → Medikationsplan anzeigen** (oder im Reiter **Plan** über
-**Drucken / Senden**) entsteht ein Medikationsplan im Querformat: eine Zeile
-je Medikament, eine Spalte je Einnahmezeit, in den Zellen die Menge, dazu
-Hinweise (Abstand zum Essen, „nur Mo–Fr“ usw.) und Medikamente ohne feste
-Zeit unter „Bei Bedarf“.
+## Drucken
 
-Jedes Medikament hat in der Tabelle eine Nummer im Kreis. Darunter zeigt eine
-Zeitachse **„Einnahmen und Essenszeiten“** über jeder Einnahme die Nummern der
-Medikamente, die dann genommen werden; grün sind die
-Zeiten, in denen gegessen werden kann, rot die Abstände zu den Einnahmen
-(aus „vor/nach der Mahlzeit“). Die freien Zeiten stehen zusätzlich als
-Uhrzeiten darunter, z. B. „bis 06:15 · 07:45–08:15 · ab 21:45“. Weichen
-Wochentage voneinander ab, bekommt jede Variante eine eigene Zeile.
+- **`ipp`** – direkt an einen Netzwerkdrucker, der IPP kann (die meisten
+  aktuellen Drucker): `drucker_uri` z. B. `ipp://192.168.1.50/ipp/print`.
+- **`cups`** – über einen CUPS-Server: `cups_server` (z. B.
+  `192.168.1.10:631`) und `cups_drucker` (Name der Warteschlange).
 
-## Anzeigen, Teilen, Drucken, Mailen
+Ohne Drucker lassen sich PDFs über **Teilen** (AirPrint) drucken.
 
-Bericht und Medikationsplan werden gleich behandelt: Sie erscheinen in der
-App und lassen sich von dort
+## Durchsage
 
-- **teilen** (iPhone-Teilen-Menü: Mail, Dateien, AirPrint …),
-- **drucken** – direkt per IPP oder über CUPS, wenn in der Add-on-Konfiguration
-  `druckmodus` gesetzt ist,
-- **mailen** – über den SMTP-Server aus der Add-on-Konfiguration an die unter
-  **Einstellen → E-Mail-Empfänger** gespeicherten Adressen (z. B. die Praxis)
-  oder eine weitere Adresse.
+Stufe 3 spricht die Erinnerung über `media_player`-Entitäten
+(`media_player.play_media` mit `announce: true`, Text über die gewählte
+TTS-Entität). Sonos-Lautsprecher erkennt die App an der Sonos-Integration
+oder am Label `SONOS` und listet sie oben. „Nur, wenn ich zu Hause bin“
+nutzt die `person`-Entität aus **Mitteilungen**.
 
-## In Home Assistant
+## Anruf über ha-sip
 
-### Sensoren
+Stufe 4 ruft über das Add-on [ha-sip](https://github.com/arnonym/ha-plugins)
+an und spielt die Erinnerung per TTS ab. Taste **1** = genommen, **2** =
+später.
 
-| Entität | Inhalt |
-|---|---|
-Je Person (`<person>` = Profilname, z. B. `peter`):
+1. ha-sip installieren und mit der Telefonanlage bzw. dem SIP-Konto verbinden.
+2. In der Konfiguration von Medikamente `ha_sip_addon` auf den Slug von
+   ha-sip setzen (steht auf dessen Info-Seite, meist `c7744bff_ha-sip`).
+3. **Einstellen → Anruf:** „ha-sip (direkt)“, Nummer im ha-sip-Format, z. B.
+   `sip:+49171…@anbieter`, und nach wie vielen Minuten.
+
+Alternativ **Skript**: ein eigenes HA-Skript, das die Variablen `nachricht`,
+`prioritaet`, `person`, `geplant` und `medikamente` erhält.
+
+## WhatsApp
+
+Mit der Integration [ha-whatsapp](https://github.com/FaserF/ha-whatsapp)
+(`whatsapp.send_message`) erinnert die App zusätzlich per WhatsApp.
+**Einstellen → WhatsApp:**
+
+- **Meine Nummer** und **WhatsApp an mich** – mit der ersten oder ab der
+  kritischen Erinnerung.
+- **Kontakte per WhatsApp** – bekommen bei Stufe 5 eine Nachricht und später
+  Bescheid, ob bestätigt oder verpasst.
+- Nummern international, z. B. `+49171…`. Bei mehreren WhatsApp-Konten wird
+  das Konto gewählt.
+
+Bestätigt wird mit der Antwort **genommen** (auch „erledigt“), verschoben mit
+**später**. Ausgewertet werden nur kurze Antworten (bis drei Wörter) von
+Nummern, die in den letzten 4 Stunden zu dieser Einnahme erinnert wurden.
+Knöpfe statt Antwort-Text sind möglich, zeigt aber nicht jede WhatsApp-Version.
+
+Ist die Integration mit dem eigenen WhatsApp-Konto verknüpft, sind
+Nachrichten „an dich selbst“ stumm – dann WhatsApp nur für Kontakte nutzen
+oder der Integration eine eigene Nummer geben.
+
+## Mehrere Personen und Master
+
+- Jedes **Profil** gehört zu genau einem Home-Assistant-Benutzer (erkannt am
+  angemeldeten Benutzer, der über Ingress mitgeliefert wird). Wer die App
+  öffnet, sieht nur sein eigenes Profil. Jede Person braucht dafür einen
+  eigenen HA-Benutzer (Einstellungen → Personen).
+- **Master** ist der **Eigentümer** der HA-Installation. Er sieht oben
+  „👑 Ansicht von“ und kann jedes Profil öffnen und ändern. Lässt sich der
+  Eigentümer nicht ermitteln, ist das zuerst angelegte Profil Master.
+
+## Sensoren
+
+Je Person (`<person>` = Profilname in Kleinbuchstaben, z. B. `erika`):
 
 | Entität | Inhalt |
 |---|---|
 | `sensor.medikamente_<person>_naechste_einnahme` | Zeitpunkt der nächsten Einnahme, Attribut `medikamente` |
 | `sensor.medikamente_<person>_offen` | Anzahl fälliger, unbestätigter Einnahmen, Attribute `seit`, `stufe` |
 | `sensor.medikamente_<person>_essen` | `möglich` / `nicht essen`, Attribute `bis`, `voraussichtlich`, `sperrzeiten` – nach tatsächlichen Einnahmezeiten |
-| `sensor.medikamente_<person>_heute` | Heute genommen, Attribute `geplant`, `ausgelassen`, `verpasst` |
+| `sensor.medikamente_<person>_heute` | heute genommen, Attribute `geplant`, `ausgelassen`, `verpasst` |
 | `sensor.medikament_<person>_<medikament>_vorrat` | Vorrat je Medikament, Attribute `reichweite_tage`, `leer_am` |
-| `sensor.medikamente_<person>_beweglichkeit` | Letzter Tagebuch-Zustand |
+| `sensor.medikamente_<person>_beweglichkeit` | letzter Tagebuch-Zustand (`on`, `off`, `dyskinesie`, `schlaf`) |
 
-### Ereignisse
+Die Sensoren werden vom Add-on gesetzt und nach einem Neustart von Home
+Assistant nach spätestens 5 Minuten wiederhergestellt.
+
+## Ereignisse
 
 `medikamente_erinnerung` (mit `stufe`), `medikamente_genommen`,
 `medikamente_ausgelassen`, `medikamente_verpasst`,
-`medikamente_vorrat_niedrig`, `medikamente_tagebuch` – jeweils mit `person`,
-z. B. um bei Stufe 3 zusätzlich das Licht blinken zu lassen.
+`medikamente_vorrat_niedrig`, `medikamente_tagebuch`, `medikamente_schlaf` –
+jeweils mit `person`. Beispiel: bei Stufe 3 zusätzlich das Licht blinken
+lassen.
 
-### Befehle per `hassio.addon_stdin`
+```yaml
+triggers:
+  - trigger: event
+    event_type: medikamente_erinnerung
+    event_data:
+      stufe: 3
+actions:
+  - action: light.turn_on
+    target:
+      entity_id: light.wohnzimmer
+    data:
+      flash: long
+```
 
-Damit lässt sich die Einnahme auch per Taster, KNX oder Sprachbefehl bestätigen:
+## Befehle per `hassio.addon_stdin`
+
+Damit lässt sich die Einnahme per Taster, NFC-Tag oder Sprachbefehl bestätigen:
 
 ```yaml
 action: hassio.addon_stdin
@@ -305,26 +231,92 @@ data:
   addon: <slug>_medikamente    # steht auf der Info-Seite des Add-ons
   input:
     aktion: genommen           # alles Fällige (und die nächsten 30 Min.)
-    person: Peter              # Profilname; nur bei einem einzigen Profil entbehrlich
+    person: Erika              # Profilname; bei nur einem Profil entbehrlich
 ```
 
 Weitere Befehle:
 
 ```yaml
-input: {aktion: spaeter, person: Peter}
-input: {aktion: ausgelassen, person: Peter, geplant: "2026-11-28T08:00"}
-input: {aktion: tagebuch, person: Peter, zustand: off, notiz: "Treppe schwer"}   # on | off | dyskinesie | eingeschlafen | aufgewacht
+input: {aktion: spaeter, person: Erika}
+input: {aktion: ausgelassen, person: Erika, geplant: "2026-11-28T08:00"}
+input: {aktion: tagebuch, person: Erika, zustand: off, notiz: "Treppe schwer"}
+# zustand: on | off | dyskinesie | eingeschlafen | aufgewacht
 ```
 
-## Daten
+## Beispiel: Kachel „Essen“ im Dashboard
 
-Unter **Einstellen → Daten zurücksetzen** lässt sich der Verlauf des eigenen Profils löschen
-(z. B. nach dem Ausprobieren) – Medikamente, Plan und Einstellungen bleiben,
-der Vorrat wird auf Wunsch um die gelöschten Einnahmen wieder aufgefüllt.
-„Alles löschen“ entfernt zusätzlich Medikamente und Plan.
+Eine Kachel, die grün ist, solange gegessen werden darf, und rot, wenn nicht:
 
-Alle Daten liegen lokal in `/data/medikamente.db` (SQLite) und sind in den
-Sicherungen des Add-ons enthalten. Nichts verlässt Home Assistant.
+```yaml
+type: vertical-stack
+cards:
+  - type: tile
+    entity: sensor.medikamente_erika_essen
+    name: Essen möglich
+    color: green
+    visibility:
+      - condition: state
+        entity: sensor.medikamente_erika_essen
+        state: möglich
+  - type: tile
+    entity: sensor.medikamente_erika_essen
+    name: Jetzt nichts essen
+    color: red
+    visibility:
+      - condition: state
+        entity: sensor.medikamente_erika_essen
+        state: nicht essen
+```
+
+## Datenschutz
+
+Alle Daten liegen **lokal** in Home Assistant. Nach außen geht nur, was du
+einrichtest:
+
+| Was | Wohin |
+|---|---|
+| Mitteilungen | über die Companion-App und deren Push-Dienst (Apple/Google) an dein Handy |
+| E-Mails (Plan, Bericht, Rezeptanforderungen) | über deinen Mailserver an die eingetragenen Empfänger |
+| WhatsApp | über die Integration ha-whatsapp |
+| Durchsage, Anruf | Text an den gewählten TTS-Dienst, Anruf über deine Telefonanlage |
+| „Beipackzettel suchen“ | öffnet die Website der Apotheken Umschau im Browser |
+
+**Bleibt lokal:** Kamerabild und Fotos beim Scannen (der Code wird im Browser
+gelesen, die Texterkennung läuft im Add-on), Fotos der Tabletten, Tagebuch,
+alle Auswertungen. Es gibt keine Statistik, kein Tracking und keine
+Verbindung zum Entwickler.
+
+## Daten und Sicherung
+
+- Datenbank: `/data/medikamente.db` (SQLite), Fotos: `/data/fotos/`.
+- Beides ist in den **Sicherungen** von Home Assistant enthalten (Sicherung
+  mit dem Add-on „Medikamente“).
+- **Einstellen → Daten zurücksetzen** löscht den Verlauf oder alles des
+  eigenen Profils (Bestätigung mit „LÖSCHEN“).
+
+## Fehlersuche
+
+| Problem | Prüfen |
+|---|---|
+| Keine Erinnerung | **Einstellen → Mitteilungen**: Handy gewählt? **Bericht → Erinnerungen testen → Push**. Protokoll des Add-ons (Reiter „Protokoll“) |
+| Erinnerung ohne Ton | Ton der ersten Erinnerung, iPhone-Einstellung „Töne“ für Home Assistant |
+| Watch bleibt stumm | iPhone gesperrt? „iPhone spiegeln“ in der Watch-App |
+| Kein kritischer Alarm | „Kritische Hinweise“ für Home Assistant |
+| Tippen auf die Mitteilung öffnet nicht die App | Add-on in der Seitenleiste anzeigen |
+| Keine Durchsage | TTS-Entität und Lautsprecher gewählt? „Nur zu Hause“ und `person`-Entität |
+| Kein Anruf | `ha_sip_addon` korrekt? ha-sip läuft? Nummer im Format `sip:…` |
+| Mail schlägt fehl | **Einstellen → E-Mail-Versand → Testen** zeigt den Grund |
+| Kamera öffnet nicht | Kamera-Erlaubnis für die Companion-App bzw. den Browser; sonst „Foto“ oder PZN eintippen |
+| Code auf dem Plan fehlt | Nachname und Geburtsdatum im Profil |
+| QR-Code auf dem Plan fehlt | externe oder interne URL in den HA-Netzwerkeinstellungen |
+
+Mehr Details im Protokoll mit `log_level: debug`.
+
+## Lizenz
+
+[MIT-Lizenz](https://github.com/PWolters/ha-addons/blob/main/LICENSE) ·
+© 2026 Peter Wolters. Verwendete Fremdsoftware und deren Lizenzen:
+[THIRD_PARTY.md](https://github.com/PWolters/ha-addons/blob/main/medikamente/THIRD_PARTY.md).
 
 ---
 

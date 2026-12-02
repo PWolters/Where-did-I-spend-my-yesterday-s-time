@@ -268,8 +268,12 @@ def pille(db, m, kante=12 * mm):
 
 
 def _name_zelle(db, m):
-    text = Paragraph(f"<b>{m['name']}</b><br/><font size=9 color='#555555'>{m['einheit']}</font>", ZELLE)
     bild = pille(db, m)
+    name = m["name"]
+    if bild and len(name) > 16:
+        # Mit Foto ist die Spalte schmaler – lange Namen an „/“ bzw. „-“ umbrechen statt mitten im Wort
+        name = name.replace("/", "/<br/>").replace("-", "-<br/>")
+    text = Paragraph(f"<b>{name}</b><br/><font size=9 color='#555555'>{m['einheit']}</font>", ZELLE)
     if not bild:
         return text
     t = Table([[bild, text]], colWidths=[14 * mm, None])

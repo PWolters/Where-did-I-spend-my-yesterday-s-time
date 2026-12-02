@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.1
+- Neue Dokumentation: [Kurzanleitung](docs/kurzanleitung.md), [Handbuch mit Bildern](docs/handbuch.md), Einrichtung & Technik (DOCS.md) neu gegliedert
+- MIT-Lizenz und Liste der verwendeten Fremdsoftware (THIRD_PARTY.md)
+- Medikationsplan: lange Namen neben dem Tablettenfoto brechen an „/“ bzw. „-“ um statt mitten im Wort
+- Karte „Essen“: Beschriftung „jetzt“ überdeckt den Text nicht mehr
+
 ## 1.23.0
 - Erste Erinnerung (und alle anderen Mitteilungen) jetzt **mit Ton** – vorher kamen sie auf dem iPhone lautlos und tippten die Apple Watch nicht an
 - Eigener Ton für die erste Erinnerung (Einstellen → Eskalation), mit „▶ Ausprobieren“
