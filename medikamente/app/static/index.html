@@ -136,6 +136,14 @@
                    border: 2px solid #fb8c00; color: #6d3d00; font-size: 16px; }
   label.schalter { display: flex; gap: 10px; align-items: center; margin: 6px 0; font-size: 17px; }
   label.schalter input { width: 22px; height: 22px; min-height: 0; flex: none; }
+  #frageDialog { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 60; display: flex;
+                 align-items: center; justify-content: center; padding: 20px; }
+  #frageDialog[hidden] { display: none; }
+  #frageDialog .frageBox { background: var(--karte, #fff); border-radius: 18px; padding: 20px; max-width: 420px;
+                           width: 100%; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
+  #frageText { font-size: 19px; line-height: 1.35; margin-bottom: 16px; }
+  #frageKnoepfe { display: flex; flex-direction: column; gap: 10px; }
+  #frageKnoepfe button { min-height: 54px; font-size: 18px; }
 </style>
 </head>
 <body>
@@ -1025,6 +1033,25 @@ $("mtRezept").onclick = async () => {
   $("mtRezept").disabled = false;
 };
 
+// Frage mit eigenen Knöpfen (confirm() kennt nur OK/Abbrechen). Ergebnis: wert des Knopfs, Abbrechen = null
+function frage(html, knoepfe) {
+  return new Promise(fertig => {
+    $("frageText").innerHTML = html;
+    $("frageKnoepfe").innerHTML = "";
+    const zu = wert => { $("frageDialog").hidden = true; document.removeEventListener("keydown", taste); fertig(wert); };
+    const taste = e => { if (e.key === "Escape") zu(null); };
+    for (const k of knoepfe) {
+      const b = document.createElement("button");
+      b.textContent = k.text; if (k.klasse) b.className = k.klasse;
+      b.onclick = () => zu(k.wert);
+      $("frageKnoepfe").appendChild(b);
+    }
+    $("frageDialog").onclick = e => { if (e.target === $("frageDialog")) zu(null); };
+    document.addEventListener("keydown", taste);
+    $("frageDialog").hidden = false;
+  });
+}
+
 // ---------------- Ärzte & Rezepte ----------------
 let aerzteDaten = [], rezeptFuer = null, zonenDaten = [], personGesetzt = true;
 function datumKurz(t) { return t ? `${t.slice(8, 10)}.${t.slice(5, 7)}.${t.slice(0, 4)}` : ""; }
@@ -1061,10 +1088,20 @@ async function ladeAerzte() {
   });
   $("aerzteListe").querySelectorAll("[data-anfordern]").forEach(b => b.onclick = () => rezeptPanel(Number(b.dataset.anfordern)));
   $("aerzteListe").querySelectorAll("[data-karte]").forEach(b => b.onclick = async () => {
+    const a = aerzteDaten.find(x => x.id == b.dataset.karte);
+    const offen = a.faellig.filter(id => !(a.medikamente.find(m => m.id === id) || {}).angefordert_am);
+    const antwort = await frage(
+      `Versichertenkarte bei <b>${esc(a.name)}</b> heute eingelesen.` +
+      (offen.length ? "<br><br>Hast du das Rezept gleich in der Praxis mitgenommen?" : ""),
+      offen.length
+        ? [{text: "✅ Ja, mitgenommen", wert: "mit", klasse: "primaer"},
+           {text: "📧 Nein, jetzt per Mail anfordern", wert: "mail"},
+           {text: "Abbrechen", wert: null}]
+        : [{text: "💳 Ja, eingelesen", wert: "mail", klasse: "primaer"},
+           {text: "Abbrechen", wert: null}]);
+    if (!antwort) return;
     b.disabled = true;
-    const mit = confirm("Karte eingelesen. Hast du das Rezept gleich in der Praxis mitgenommen?\n\n" +
-                        "OK = ja, nichts mehr anfordern\nAbbrechen = nein, jetzt per Mail anfordern");
-    try { await api("POST", `api/aerzte/${b.dataset.karte}/karte`, {mitgenommen: mit}); ladeMedikamente(); }
+    try { await api("POST", `api/aerzte/${a.id}/karte`, {mitgenommen: antwort === "mit"}); ladeMedikamente(); }
     catch (e) { alert(e.message); b.disabled = false; }
   });
   $("bestellListe").innerHTML = j.bestellungen.length ? `<div class="info"><b>Letzte Anforderungen</b><br>` +
@@ -1894,6 +1931,12 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("nav").hidden && !document.querySelector('[data-seite="heute"]').hidden) ladeHeute();
 });
 </script>
+<div id="frageDialog" hidden>
+  <div class="frageBox">
+    <div id="frageText"></div>
+    <div id="frageKnoepfe"></div>
+  </div>
+</div>
 <div id="fotoGross" hidden onclick="this.hidden=true"><img alt=""><div class="unter"></div></div>
 </body>
 </html>

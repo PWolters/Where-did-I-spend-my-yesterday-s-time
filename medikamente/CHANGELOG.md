@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.25.2
+- „💳 Heute eingelesen“: eigene Abfrage mit drei Knöpfen – **Ja, mitgenommen** · **Nein, jetzt per Mail anfordern** · **Abbrechen** (vorher nur OK/Abbrechen); ist nichts fällig, nur „Ja, eingelesen“ / „Abbrechen“
+
 ## 1.25.1
 - Ärztehaus: Teilen sich mehrere Ärzte eine Zone, wird nicht geraten – eine Mitteilung fragt „Bei welchem Arzt warst du?“ (Knopf je Arzt); nur dort gilt die Karte als eingelesen. Bis zur Antwort gehen an diesem Tag keine Mails an diese Ärzte
 
