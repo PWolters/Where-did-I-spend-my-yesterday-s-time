@@ -396,6 +396,8 @@ Unter **Vorrat → Ärzte & Rezepte**:
   Rezeptanfragen), **Telefon**
 - **Anrede in der Mail** – z. B. „Liebes Praxisteam“ (leer = „Guten Tag“)
 - **Zusatz in der Mail** – z. B. „Bitte als E-Rezept auf die Gesundheitskarte.“
+- **💳 Versichertenkarte muss im Quartal eingelesen sein** und **Karte zuletzt
+  eingelesen** – siehe [8.4](#84-versichertenkarte)
 - **🏖 Urlaub / Praxis geschlossen** – beliebig viele Zeiträume
 - **Vertretung** – Name, E-Mail, Telefon
 
@@ -433,13 +435,35 @@ Tagebuch** ein; dort lässt sich die Automatik auch abschalten.
 In der Ärzteliste steht der Urlaub in Orange; Medikamente, die gerade fällig
 sind, sind rot, angeforderte haben ein 📧.
 
-### 8.4 Von Hand anfordern
+### 8.4 Versichertenkarte
+
+Gesetzlich Versicherte müssen ihre Karte in jedem Quartal einmal in der Praxis
+einlesen lassen – vorher stellt die Praxis meist kein Rezept aus. Deshalb
+merkt sich die App beim Arzt, wann die Karte **zuletzt eingelesen** wurde.
+
+- Ist sie im laufenden Quartal (Januar–März, April–Juni, Juli–September,
+  Oktober–Dezember) **noch nicht eingelesen**, geht **keine Rezept-Mail**
+  raus. Stattdessen kommt die Mitteilung **💳 Karte bei … einlesen lassen**
+  mit der Liste der Medikamente – einmal am Tag, bis es erledigt ist.
+- In der Mitteilung:
+  - **💳 Eingelesen – per Mail anfordern** – das Datum wird gespeichert, die
+    Rezeptanforderung geht sofort raus.
+  - **✅ Rezept gleich mitgenommen** – Datum gespeichert, die Medikamente
+    gelten als erledigt, es geht keine Mail raus.
+- In der App steht beim Arzt „💳 Karte eingelesen am … ✓“ oder rot „im Q1/2027
+  **noch nicht**“, dazu der Knopf **💳 Heute eingelesen** (mit derselben
+  Frage).
+- Privat Versicherte oder Praxen, die das nicht verlangen: beim Arzt das
+  Häkchen **Versichertenkarte muss im Quartal eingelesen sein** entfernen.
+- Während des Urlaubs geht die Anforderung trotzdem an die Vertretung.
+
+### 8.5 Von Hand anfordern
 
 <img src="bilder/rezept_vorschau.png" width="320" alt="Rezept anfordern">
 
 **📧 Rezept anfordern** beim Arzt: Medikamente ankreuzen (fällige sind
 vorausgewählt), die **Vorschau** zeigt die Mail genau so, wie sie verschickt
-wird.
+wird – und warnt, wenn die Versichertenkarte im Quartal noch fehlt.
 
 - **📧 Jetzt senden** – an den Arzt (bzw. die Vertretung).
 - **🧪 Test an mich** – dieselbe Mail an deine eigene Adresse, „TEST“ im

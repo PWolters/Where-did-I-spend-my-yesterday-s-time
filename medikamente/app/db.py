@@ -173,9 +173,12 @@ class Datenbank:
             if spalte not in spalten:
                 self._con.execute(f"ALTER TABLE medikamente ADD COLUMN {spalte} {typ}")
         spalten = {z["name"] for z in self._con.execute("PRAGMA table_info(aerzte)")}
-        for spalte in ("vertretung_name", "vertretung_email", "vertretung_telefon"):
+        for spalte in ("vertretung_name", "vertretung_email", "vertretung_telefon",
+                       "karte_am"):            # Versichertenkarte zuletzt eingelesen (JJJJ-MM-TT)
             if spalte not in spalten:
                 self._con.execute(f"ALTER TABLE aerzte ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
+        if "karte_noetig" not in spalten:   # gesetzlich versichert: Karte einmal im Quartal
+            self._con.execute("ALTER TABLE aerzte ADD COLUMN karte_noetig INTEGER NOT NULL DEFAULT 1")
         self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
         self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
         self._schlaf_migrieren()
@@ -281,7 +284,11 @@ class Datenbank:
                          "essen_vorher_min", "essen_nachher_min", "hinweis", "aktiv",
                          "arzt_id", "mindestbestand")
     FELDER_ARZT = ("name", "praxis", "email", "telefon", "anrede", "hinweis",
-                   "vertretung_name", "vertretung_email", "vertretung_telefon")
+                   "vertretung_name", "vertretung_email", "vertretung_telefon",
+                   "karte_am", "karte_noetig")
+
+    def karte_eingelesen(self, pers, aid, datum):
+        self.ausfuehren("UPDATE aerzte SET karte_am = ? WHERE id = ? AND person_id = ?", datum, aid, pers)
 
     def urlaube(self, arzt_id, ab=None):
         sql = "SELECT von, bis FROM arzt_urlaub WHERE arzt_id = ?"

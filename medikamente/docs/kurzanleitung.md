@@ -74,7 +74,9 @@ Kennt die App die Packung noch nicht, einmal **Vorderseite fotografieren**
 **zuordnen**. Ab dann wird die Packung immer erkannt.
 
 Geht der Vorrat zur Neige, fordert die App das Rezept auf Wunsch selbst beim
-Arzt an – per E-Mail, mit Kopie an dich.
+Arzt an – per E-Mail, mit Kopie an dich. Ist die Versichertenkarte in diesem Quartal
+noch nicht eingelesen, erinnert sie stattdessen daran, mit der Karte in die
+Praxis zu gehen.
 
 <br clear="right">
 

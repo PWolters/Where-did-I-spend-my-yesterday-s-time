@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.24.0
+- Ärzte: **Versichertenkarte** – „zuletzt eingelesen“ und „muss im Quartal eingelesen sein“ (Standard an)
+- Ist die Karte im laufenden Quartal noch nicht eingelesen, geht keine Rezept-Mail raus, sondern eine Erinnerung, mit der Karte in die Praxis zu gehen – mit den Knöpfen „Eingelesen – per Mail anfordern“ und „Rezept gleich mitgenommen“; in der App „💳 Heute eingelesen“
+- Vorschau der Rezeptanforderung warnt, wenn die Karte fehlt
+
 ## 1.23.1
 - Neue Dokumentation: [Kurzanleitung](docs/kurzanleitung.md), [Handbuch mit Bildern](docs/handbuch.md), Einrichtung & Technik (DOCS.md) neu gegliedert
 - MIT-Lizenz und Liste der verwendeten Fremdsoftware (THIRD_PARTY.md)

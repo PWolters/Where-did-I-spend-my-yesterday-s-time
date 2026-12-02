@@ -146,7 +146,19 @@ def _arzt_daten(daten):
             "hinweis": str(daten.get("hinweis") or "").strip()[:300],
             "vertretung_name": str(daten.get("vertretung_name") or "").strip()[:80],
             "vertretung_email": _mail_pruefen(daten.get("vertretung_email")),
-            "vertretung_telefon": str(daten.get("vertretung_telefon") or "").strip()[:40]}
+            "vertretung_telefon": str(daten.get("vertretung_telefon") or "").strip()[:40],
+            "karte_noetig": 1 if daten.get("karte_noetig", True) else 0,
+            "karte_am": _datum_pruefen(daten.get("karte_am"), "Karte eingelesen am")}
+
+
+def _datum_pruefen(wert, was):
+    wert = str(wert or "").strip()
+    if not wert:
+        return ""
+    try:
+        return datetime.strptime(wert, "%Y-%m-%d").strftime("%Y-%m-%d")
+    except ValueError:
+        raise ValueError(f"{was}: ungültiges Datum") from None
 
 
 def _mail_pruefen(wert):
@@ -472,6 +484,7 @@ def app_erstellen(d):
         for a in d.db.aerzte(pers):
             l = lage.get(a["id"], {"faellig": [], "ausloeser": [], "urlaub": {"modus": None}})
             aerzte.append({**a, "urlaube": d.db.urlaube(a["id"], heute), "urlaub_jetzt": l["urlaub"],
+                           "karte": l.get("karte") or d.karte_lage(a, d.jetzt().date()),
                            "medikamente": [{"id": m["id"], "name": m["name"], "staerke": m["staerke"],
                                                  "angefordert_am": m["angefordert_am"]}
                                                 for m in meds if m["arzt_id"] == a["id"]],
@@ -514,6 +527,17 @@ def app_erstellen(d):
         except Exception as e:
             raise ValueError(mail.fehler_erklaeren(e)) from e
         return web.json_response({"ok": True, **ergebnis})
+
+    @routes.post("/api/aerzte/{aid}/karte")
+    async def karte_eingelesen(request):
+        pers = person(request)
+        aid = int(request.match_info["aid"])
+        if not d.db.arzt(aid, pers):
+            raise web.HTTPNotFound()
+        daten = await request.json()
+        datum = _datum_pruefen(daten.get("datum"), "Datum") or None
+        await d.karte_eingelesen(pers, aid, datum, mitgenommen=bool(daten.get("mitgenommen")))
+        return web.json_response({"ok": True})
 
     @routes.post("/api/aerzte/{aid}/anfordern")
     async def rezept_anfordern(request):

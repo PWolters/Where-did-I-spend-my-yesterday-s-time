@@ -24,6 +24,7 @@ _LOGGER = logging.getLogger("medikamente")
 #   MEDI_OK_<person>_<geplant>   (ältere Mitteilungen ohne <person>_)
 AKTION = re.compile(r"^MEDI_(OK|OKK|SPAETER|SKIP)_(?:(\d+)_)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$")
 AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(?:(\d+)_)?(on|off|dyskinesie)$")
+AKTION_KARTE = re.compile(r"^MEDI_(KARTE|KARTEMIT)_(\d+)_(\d+)$")   # Person, Arzt
 
 STUFEN = {
     1: "Erinnerung",
@@ -1168,6 +1169,12 @@ class Dienst:
             elif art == "SKIP":
                 await self.auslassen(pers, geplant, "push")
             return
+        m = AKTION_KARTE.match(aktion)
+        if m:
+            pers, aid = int(m.group(2)), int(m.group(3))
+            if self.db.person(pers) and self.db.arzt(aid, pers):
+                await self.karte_eingelesen(pers, aid, mitgenommen=m.group(1) == "KARTEMIT")
+            return
         m = AKTION_TAGEBUCH.match(aktion)
         if m:
             pers = self._person_aus_aktion(m.group(1))
@@ -1239,13 +1246,46 @@ class Dienst:
                 return {"modus": "vorab", "von": u["von"], "bis": u["bis"], "extra": (bis - heute).days + 1}
         return {"modus": None, "extra": 0}
 
+    @staticmethod
+    def quartal(datum):
+        return (datum.year, (datum.month - 1) // 3 + 1)
+
+    def karte_lage(self, arzt, heute):
+        """Versichertenkarte in diesem Quartal schon eingelesen? (gesetzlich Versicherte:
+        ohne Karte im Quartal stellt die Praxis meist kein Rezept aus)"""
+        if not arzt.get("karte_noetig"):
+            return {"ok": True, "noetig": False, "am": arzt.get("karte_am") or ""}
+        am = arzt.get("karte_am") or ""
+        ok = bool(am) and self.quartal(datetime.strptime(am, "%Y-%m-%d").date()) == self.quartal(heute)
+        return {"ok": ok, "noetig": True, "am": am, "quartal": "Q{1}/{0}".format(*self.quartal(heute))}
+
+    async def karte_eingelesen(self, pers, aid, datum=None, mitgenommen=False):
+        """Karte eingelesen → offene Anforderung für diesen Arzt gleich verschicken –
+        oder, wenn das Rezept gleich in der Praxis mitgenommen wurde, nur als erledigt merken."""
+        heute = self.jetzt().date()
+        self.db.karte_eingelesen(pers, aid, datum or heute.isoformat())
+        _LOGGER.info("Versichertenkarte bei Arzt %s eingelesen (%s)%s", aid, datum or heute,
+                     " – Rezept mitgenommen" if mitgenommen else "")
+        p = self.konfig(pers)
+        if mitgenommen:
+            lage = self.rezept_lage(pers, p).get(aid, {"faellig": []})
+            meds = [m for m in lage["faellig"] if not m.get("angefordert_am")]
+            if meds:
+                self.db.angefordert([m["id"] for m in meds], self.text(self.jetzt()))
+                self.db.bestellung_merken(pers, aid, self.text(self.jetzt()), "in der Praxis", "",
+                                          [f"{m['name']} {m['staerke'] or ''}".strip() for m in meds], True)
+            return
+        if p.get("rezept_aktiv") and mail.eingerichtet(self.o):
+            await self._rezepte_pruefen(p, self.jetzt(), nur_arzt=aid, sofort=True)
+
     def rezept_lage(self, pers, p=None):
         """Je Arzt: welche Medikamente knapp sind (lösen aus) und welche im Vorlauf liegen."""
         p = p or self.konfig(pers)
         ab, vorlauf = int(p["rezept_ab_tage"] or 7), int(p["rezept_vorlauf_tage"] or 10)
         heute = self.jetzt().date()
         urlaub = {a["id"]: self.urlaub_lage(a, heute, vorlauf) for a in self.db.aerzte(pers)}
-        lage = {aid: {"ausloeser": [], "faellig": [], "urlaub": u} for aid, u in urlaub.items()}
+        lage = {a["id"]: {"ausloeser": [], "faellig": [], "urlaub": urlaub[a["id"]],
+                          "karte": self.karte_lage(a, heute)} for a in self.db.aerzte(pers)}
         for v in self.vorrat_uebersicht(pers):
             if v["vorrat"] is None:
                 continue
@@ -1371,6 +1411,9 @@ class Dienst:
             empfaenger = (arzt.get("vertretung_email") or "").strip()
             hinweis = (f"{arzt['name']} ist bis {self._datum(urlaub['bis'])} im Urlaub – die Mail geht an die "
                        f"Vertretung{' ' + arzt['vertretung_name'] if arzt.get('vertretung_name') else ''}.")
+        if urlaub["modus"] != "im_urlaub" and not lage.get("karte", {"ok": True})["ok"]:
+            hinweis = (f"💳 Die Versichertenkarte ist bei {arzt['name']} in diesem Quartal noch nicht eingelesen – "
+                       "ohne Karte stellt die Praxis meist kein Rezept aus.")
         elif urlaub["modus"] == "vorab":
             hinweis = (f"Urlaub der Praxis {self._datum(urlaub['von'])}–{self._datum(urlaub['bis'])}: "
                        "es wird schon jetzt für die ganze Zeit angefordert.")
@@ -1406,19 +1449,36 @@ class Dienst:
         _LOGGER.info("Rezept bei %s angefordert (%s): %s", arzt["name"], art, ", ".join(liste))
         return {"an": empfaenger, "medikamente": liste, "hinweis": hinweis}
 
-    async def _rezepte_pruefen(self, p, jetzt):
+    async def _rezepte_pruefen(self, p, jetzt, nur_arzt=None, sofort=False):
         if not p.get("rezept_aktiv"):
             return
         uhrzeit = p["vorrat_uhrzeit"] or "09:00"
-        if not (uhrzeit <= jetzt.strftime("%H:%M") <= "20:00"):
+        if not sofort and not (uhrzeit <= jetzt.strftime("%H:%M") <= "20:00"):
             return
         for arzt_id, eintrag in self.rezept_lage(p["id"], p).items():
-            if not eintrag["ausloeser"]:
+            if not eintrag["ausloeser"] or (nur_arzt and arzt_id != nur_arzt):
                 continue
-            schluessel = f"p{p['id']}_rezept_{arzt_id}_{jetzt.date().isoformat()}"
-            if self.db.schon_gesendet(schluessel):
-                continue      # heute schon versucht (z. B. Mail-Fehler) – morgen wieder
+            karte_fehlt = (not eintrag["karte"]["ok"]) and eintrag["urlaub"]["modus"] != "im_urlaub"
+            art = "karte" if karte_fehlt else "rezept"
+            schluessel = f"p{p['id']}_{art}_{arzt_id}_{jetzt.date().isoformat()}"
+            if self.db.schon_gesendet(schluessel) and not (sofort and not karte_fehlt):
+                continue      # heute schon versucht/erinnert – morgen wieder
             self.db.als_gesendet(schluessel, self.text(jetzt))
+            if karte_fehlt:
+                # Ohne eingelesene Karte im Quartal hilft keine Mail – erst in die Praxis
+                arzt = self.db.arzt(arzt_id, p["id"])
+                meds = [m for m in eintrag["faellig"] if not m.get("angefordert_am")]
+                liste = "\n".join(f"• {m['name']} {m['staerke'] or ''}".rstrip() for m in meds)
+                await self.push(p["benachrichtigen"], f"💳 Karte bei {arzt['name']} einlesen lassen",
+                                f"In diesem Quartal ({eintrag['karte']['quartal']}) noch nicht eingelesen – "
+                                f"ohne Karte gibt es kein Rezept. Gebraucht wird:\n{liste}\n"
+                                "Rezept gleich mitnehmen – oder nach dem Einlesen hier bestätigen, dann geht die "
+                                "Anforderung per Mail raus.",
+                                f"medi_karte_{p['id']}_{arzt_id}",
+                                [(f"MEDI_KARTE_{p['id']}_{arzt_id}", "💳 Eingelesen – per Mail anfordern"),
+                                 (f"MEDI_KARTEMIT_{p['id']}_{arzt_id}", "✅ Rezept gleich mitgenommen")],
+                                zeitkritisch=False)
+                continue
             arzt = self.db.arzt(arzt_id, p["id"])
             urlaub = eintrag["urlaub"]
             meds = [m for m in eintrag["faellig"] if not m.get("angefordert_am")]
