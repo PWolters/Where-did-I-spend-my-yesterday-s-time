@@ -252,15 +252,51 @@ def zeitachse(db, pers, breite, nummern):
     return [KeepTogether(teile)]
 
 
-def pille(db, m, kante=12 * mm):
-    """Foto der Tablette als quadratisches Vorschaubild – oder None."""
+FOTO_KANTE = 8.5 * mm      # so hoch wie Name + Einheit – die Zeile wird durch das Foto nicht höher
+
+
+def freistellen(bild):
+    """Auf die Tablette zuschneiden: Hintergrund an der Randfarbe erkennen, Ausschnitt
+    um alles, was sich davon abhebt, quadratisch mit etwas Rand. Klappt das nicht
+    (unruhiger Hintergrund), bleibt der mittige Ausschnitt."""
+    from PIL import Image as PILImage, ImageChops, ImageFilter, ImageOps
+    klein = bild.copy()
+    klein.thumbnail((400, 400))
+    w, h = klein.size
+    rand = [klein.getpixel((x, y)) for x in range(0, w, 4) for y in (0, h - 1)] + \
+           [klein.getpixel((x, y)) for y in range(0, h, 4) for x in (0, w - 1)]
+    hintergrund = tuple(sorted(c[i] for c in rand)[len(rand) // 2] for i in range(3))
+    diff = ImageChops.difference(klein, PILImage.new("RGB", klein.size, hintergrund)).convert("L")
+    maske = diff.point(lambda v: 255 if v > 22 else 0).filter(ImageFilter.MedianFilter(3))
+    box = maske.getbbox()
+    flaeche_box = (box[2] - box[0]) * (box[3] - box[1]) if box else 0
+    if not box or flaeche_box > 0.85 * w * h or flaeche_box < 0.002 * w * h:
+        return ImageOps.fit(bild, (240, 240))
+    f = bild.width / w
+    cx, cy = (box[0] + box[2]) / 2 * f, (box[1] + box[3]) / 2 * f
+    seite = max(box[2] - box[0], box[3] - box[1]) * f * 1.18
+    seite = max(seite, min(bild.size) * 0.12)
+    links, oben = cx - seite / 2, cy - seite / 2
+    ausschnitt = bild.crop((int(links), int(oben), int(links + seite), int(oben + seite)))
+    # Außerhalb des Fotos (Rand überschritten) mit Hintergrundfarbe füllen statt schwarz
+    if links < 0 or oben < 0 or links + seite > bild.width or oben + seite > bild.height:
+        flaeche = PILImage.new("RGB", ausschnitt.size, hintergrund)
+        flaeche.paste(bild.crop((max(0, int(links)), max(0, int(oben)),
+                                 min(bild.width, int(links + seite)), min(bild.height, int(oben + seite)))),
+                      (max(0, -int(links)), max(0, -int(oben))))
+        ausschnitt = flaeche
+    return ausschnitt.resize((240, 240), PILImage.LANCZOS)
+
+
+def pille(db, m, kante=FOTO_KANTE):
+    """Foto der Tablette, freigestellt und quadratisch – oder None."""
     if not m.get("foto"):
         return None
     try:
-        from PIL import Image as PILImage, ImageOps
-        bild = ImageOps.fit(PILImage.open(db.foto_pfad(m["id"])).convert("RGB"), (240, 240))
+        from PIL import Image as PILImage
+        bild = freistellen(PILImage.open(db.foto_pfad(m["id"])).convert("RGB"))
         puffer = io.BytesIO()
-        bild.save(puffer, "JPEG", quality=85)
+        bild.save(puffer, "JPEG", quality=88)
         puffer.seek(0)
         return Image(puffer, width=kante, height=kante)
     except Exception:   # Foto fehlt oder ist kaputt – Plan trotzdem erstellen
@@ -270,13 +306,13 @@ def pille(db, m, kante=12 * mm):
 def _name_zelle(db, m):
     bild = pille(db, m)
     name = m["name"]
-    if bild and len(name) > 16:
+    if bild and len(name) > 20:
         # Mit Foto ist die Spalte schmaler – lange Namen an „/“ bzw. „-“ umbrechen statt mitten im Wort
         name = name.replace("/", "/<br/>").replace("-", "-<br/>")
     text = Paragraph(f"<b>{name}</b><br/><font size=9 color='#555555'>{m['einheit']}</font>", ZELLE)
     if not bild:
         return text
-    t = Table([[bild, text]], colWidths=[14 * mm, None])
+    t = Table([[bild, text]], colWidths=[FOTO_KANTE + 2 * mm, None])
     t.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                            ("LEFTPADDING", (0, 0), (-1, -1), 0), ("RIGHTPADDING", (0, 0), (-1, -1), 0),
                            ("TOPPADDING", (0, 0), (-1, -1), 0), ("BOTTOMPADDING", (0, 0), (-1, -1), 0)]))

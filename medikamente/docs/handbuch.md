@@ -323,7 +323,9 @@ Eintrag, **✎** ändert Beginn und Ende einer Schlafphase.
 | Hinweis | erscheint in der Erinnerung und im Plan, z. B. „zum Essen“ |
 | Foto der Tablette / Kapsel | aufnehmen oder aus Mediathek/Dateien wählen |
 
-**Foto:** Tablette auf ein helles Blatt legen und nah von oben fotografieren.
+**Foto:** Tablette auf einen einfarbigen, kontrastreichen Untergrund legen
+(helle Tablette auf dunklem Blatt und umgekehrt) und von oben fotografieren.
+Im Medikationsplan wird das Foto automatisch auf die Tablette zugeschnitten.
 Das Foto erscheint bei „Jetzt einnehmen“, in der Tagesliste, im Vorrat und
 klein im Medikationsplan. Antippen zeigt es groß.
 

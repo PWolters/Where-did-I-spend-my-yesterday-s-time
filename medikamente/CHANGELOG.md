@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.25.3
+- Medikationsplan: Tablettenfotos werden **freigestellt** (auf die Tablette zugeschnitten) und nur noch so hoch wie Name und Einheit – die Zeilen werden durch Fotos nicht mehr höher, die Tabelle bleibt auf Seite 1
+
 ## 1.25.2
 - „💳 Heute eingelesen“: eigene Abfrage mit drei Knöpfen – **Ja, mitgenommen** · **Nein, jetzt per Mail anfordern** · **Abbrechen** (vorher nur OK/Abbrechen); ist nichts fällig, nur „Ja, eingelesen“ / „Abbrechen“
 
