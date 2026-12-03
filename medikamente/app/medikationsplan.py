@@ -478,7 +478,7 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
     puffer = io.BytesIO()
     seite = landscape(A4)
     doc = SimpleDocTemplate(puffer, pagesize=seite, leftMargin=14 * mm, rightMargin=14 * mm,
-                            topMargin=12 * mm, bottomMargin=14 * mm,
+                            topMargin=6 * mm, bottomMargin=9 * mm,
                             title=f"Medikationsplan {name}".strip(),
                             author=name or "Home Assistant")
     breite = seite[0] - 28 * mm
@@ -597,9 +597,9 @@ def erstellen(db, pers, name="", jetzt=None, extra=None):
         canvas.saveState()
         canvas.setFont("Helvetica", 8)
         canvas.setFillColor(colors.HexColor("#777777"))
-        canvas.drawString(14 * mm, 8 * mm, "Selbst geführter Plan (Home Assistant · Add-on "
+        canvas.drawString(14 * mm, 4.5 * mm, "Selbst geführter Plan (Home Assistant · Add-on "
                                            "Medikamente) – ersetzt nicht den ärztlichen Medikationsplan")
-        canvas.drawRightString(seite[0] - 14 * mm, 8 * mm, f"Seite {doc_.page}")
+        canvas.drawRightString(seite[0] - 14 * mm, 4.5 * mm, f"Seite {doc_.page}")
         canvas.restoreState()
 
     doc.build(teile, onFirstPage=fusszeile, onLaterPages=fusszeile)

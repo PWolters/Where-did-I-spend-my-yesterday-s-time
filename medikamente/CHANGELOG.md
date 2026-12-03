@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.27.2
+- Medikationsplan: schmalerer oberer und unterer Seitenrand – eine Tabellenzeile mehr passt auf die erste Seite
+
 ## 1.27.1
 - Fertige Images (aarch64, amd64) aus der GitHub Container Registry – Installation und Updates in Sekunden statt Minuten, kein Bauen mehr auf dem eigenen Gerät
 - Knopf „Repository zu Home Assistant hinzufügen“ in README und Dokumentation
