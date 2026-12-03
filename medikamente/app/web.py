@@ -331,6 +331,7 @@ def app_erstellen(d):
             "gruppen": gruppen,
             "essen": d.essen_heute(pers, jetzt),
             "naechste": {"geplant": geplant,
+                         "soll": max((z.get("soll") or geplant for z in zeilen), default=geplant),
                          "medikamente": d._medikamentliste(zeilen) if zeilen else []},
             "tagebuch": d.db.tagebuch(pers, tag, tag + "T99"),
             "schlaf": d.db.schlaf_offen(pers),
@@ -348,6 +349,17 @@ def app_erstellen(d):
         daten = await request.json()
         n = await d.genommen(person(request), _geplant(daten.get("geplant")), "web")
         return web.json_response({"ok": True, "anzahl": n})
+
+    @routes.post("/api/gegessen")
+    async def gegessen(request):
+        daten = await request.json()
+        return web.json_response({"ok": True, **await d.gegessen(
+            person(request), daten.get("zeit") or None, "web")})
+
+    @routes.delete("/api/mahlzeit/{mid}")
+    async def mahlzeit_loeschen(request):
+        geaendert = await d.mahlzeit_loeschen(person(request), int(request.match_info["mid"]))
+        return web.json_response({"ok": True, "verschoben": geaendert})
 
     @routes.post("/api/spaeter")
     async def spaeter(request):

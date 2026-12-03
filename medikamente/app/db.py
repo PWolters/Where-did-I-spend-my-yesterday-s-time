@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS bestellungen (   -- verschickte Rezeptanforderungen
     meldung TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS mahlzeiten (   -- außerplanmäßig gegessen → Einnahmen verschieben
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    person_id INTEGER NOT NULL,
+    zeit TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS mahlzeiten_person ON mahlzeiten (person_id, zeit);
+
 CREATE TABLE IF NOT EXISTS gesendet (   -- verhindert doppelte Mitteilungen
     schluessel TEXT PRIMARY KEY,
     zeit TEXT NOT NULL
@@ -181,6 +189,9 @@ class Datenbank:
                 self._con.execute(f"ALTER TABLE aerzte ADD COLUMN {spalte} TEXT NOT NULL DEFAULT ''")
         if "karte_noetig" not in spalten:   # gesetzlich versichert: Karte einmal im Quartal
             self._con.execute("ALTER TABLE aerzte ADD COLUMN karte_noetig INTEGER NOT NULL DEFAULT 1")
+        spalten = {z["name"] for z in self._con.execute("PRAGMA table_info(einnahmen)")}
+        if "soll" not in spalten:   # nach einer Mahlzeit verschobene Einnahmezeit (NULL = geplant)
+            self._con.execute("ALTER TABLE einnahmen ADD COLUMN soll TEXT")
         self._con.execute("CREATE INDEX IF NOT EXISTS einnahmen_person ON einnahmen (person_id)")
         self._con.execute("CREATE INDEX IF NOT EXISTS tagebuch_person ON tagebuch (person_id)")
         self._schlaf_migrieren()
@@ -488,15 +499,29 @@ class Datenbank:
             "ORDER BY COALESCE(geplant, zeitpunkt), name", pers, von, bis, von, bis)
 
     def offene_bis(self, zeit, pers=None):
+        """Offene Einnahmen, die bis „zeit“ dran sind (nach einer Mahlzeit: verschobene Zeit)."""
         if pers is None:
-            return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant <= ? "
-                             "ORDER BY geplant", zeit)
-        return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant <= ? "
-                         "AND person_id = ? ORDER BY geplant", zeit, pers)
+            return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' "
+                             "AND COALESCE(soll, geplant) <= ? ORDER BY geplant", zeit)
+        return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' "
+                         "AND COALESCE(soll, geplant) <= ? AND person_id = ? ORDER BY geplant",
+                         zeit, pers)
 
     def termin_offen(self, pers, geplant):
         return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant = ? "
                          "AND person_id = ?", geplant, pers)
+
+    # --- Mahlzeiten -------------------------------------------------------
+
+    def mahlzeit_eintragen(self, pers, zeit):
+        return self.ausfuehren("INSERT INTO mahlzeiten (person_id, zeit) VALUES (?, ?)", pers, zeit)
+
+    def mahlzeiten(self, pers, von, bis):
+        return self.alle("SELECT * FROM mahlzeiten WHERE person_id = ? AND zeit >= ? AND zeit < ? "
+                         "ORDER BY zeit", pers, von, bis)
+
+    def mahlzeit_loeschen(self, pers, mid):
+        return self.ausfuehren("DELETE FROM mahlzeiten WHERE id = ? AND person_id = ?", mid, pers)
 
     # --- Tagebuch ---------------------------------------------------------
 
@@ -568,6 +593,7 @@ class Datenbank:
                         + self.ausfuehren("DELETE FROM schlaf WHERE person_id = ?", pers),
         }
         self.ausfuehren("DELETE FROM termine WHERE person_id = ?", pers)
+        self.ausfuehren("DELETE FROM mahlzeiten WHERE person_id = ?", pers)
         self.ausfuehren("DELETE FROM gesendet WHERE schluessel LIKE ?", f"p{pers}_%")
         plan_ids = "SELECT p.id FROM plan p JOIN medikamente m ON m.id = p.medikament_id " \
                    "WHERE m.person_id = ?"

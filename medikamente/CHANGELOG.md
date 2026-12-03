@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.28.0
+- **„🍽️ Ich habe gegessen“** (Karte Essen): Mahlzeit außer der Reihe eintragen, auch nachträglich mit Uhrzeit. Offene Einnahmen, vor denen eine Weile nichts gegessen werden soll, rücken um die nötige Pause nach hinten (z. B. gegessen 19:25 → 20-Uhr-Tablette um 20:25). Erinnerung, Eskalation und „Verpasst“ zählen ab der neuen Zeit; in Heute steht ~~20:00~~ 20:25, die Mitteilung heißt „Medikamente 20:25 (statt 20:00)“
+- Mahlzeit als 🍽️ auf der Zeitachse, mit ✕ löschbar (Zeiten werden zurückgerechnet)
+- Knopf „🍽️ Habe gerade gegessen“ im Hinweis „Jetzt nichts mehr essen“; Befehl `gegessen` per hassio.addon_stdin; Ereignis `medikamente_gegessen`
+- Sensor „nächste Einnahme“ zeigt die verschobene Zeit (Attribut `geplant` = ursprüngliche)
+
 ## 1.27.2
 - Medikationsplan: schmalerer oberer und unterer Seitenrand – eine Tabellenzeile mehr passt auf die erste Seite
 

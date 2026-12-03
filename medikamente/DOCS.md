@@ -217,7 +217,8 @@ Assistant nach spätestens 5 Minuten wiederhergestellt.
 
 `medikamente_erinnerung` (mit `stufe`), `medikamente_genommen`,
 `medikamente_ausgelassen`, `medikamente_verpasst`,
-`medikamente_vorrat_niedrig`, `medikamente_tagebuch`, `medikamente_schlaf` –
+`medikamente_vorrat_niedrig`, `medikamente_tagebuch`, `medikamente_schlaf`,
+`medikamente_gegessen` (mit `zeit` und `verschoben`) –
 jeweils mit `person`. Beispiel: bei Stufe 3 zusätzlich das Licht blinken
 lassen.
 
@@ -253,6 +254,7 @@ Weitere Befehle:
 ```yaml
 input: {aktion: spaeter, person: Erika}
 input: {aktion: ausgelassen, person: Erika, geplant: "2026-11-28T08:00"}
+input: {aktion: gegessen, person: Erika}       # außer der Reihe gegessen; optional zeit: "2026-12-03T19:25"
 input: {aktion: tagebuch, person: Erika, zustand: off, notiz: "Treppe schwer"}
 # zustand: on | off | dyskinesie | eingeschlafen | aufgewacht
 ```

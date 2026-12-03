@@ -120,6 +120,9 @@
   .eb .tick.vorauss { background: none; border-left: 3px dotted #1a237e; width: 0; }
   .eb .jetzt { position: absolute; top: -9px; bottom: -9px; width: 0; border-left: 2px solid #000; }
   .eb .jetzt::after { content: "jetzt"; position: absolute; top: -18px; left: -14px; font-size: 11px; font-weight: 600; }
+  .eb .mahl { position: absolute; top: -26px; font-size: 16px; transform: translateX(-50%); line-height: 1; }
+  .eb .mahl::after { content: ""; position: absolute; left: 50%; top: 18px; height: 42px; border-left: 2px dashed #6d4c41; }
+  .zeit s, .kopf s { color: var(--leise); font-weight: 400; }
   .eb .std { position: absolute; top: 38px; font-size: 11px; color: var(--leise); transform: translateX(-50%); }
   .pille { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex: none;
            background: #eee; border: 1px solid var(--rand, #ddd); cursor: zoom-in; vertical-align: middle; }
@@ -202,6 +205,8 @@
       <div id="essenStatus"></div>
       <div id="essenBalken"></div>
       <div class="info" id="essenText"></div>
+      <button class="gross" id="gegessenKnopf" style="margin-top:12px">🍽️ Ich habe gegessen</button>
+      <div class="meldung" id="essenMeldung"></div>
     </div>
 
     <div class="karte">
@@ -762,7 +767,7 @@ async function ladeHeute() {
     <button class="primaer gross" onclick="zeige('einstellungen')">Zu den Einstellungen</button></div>`;
   if (faellig.length) {
     fk.innerHTML = einrichten + `<div class="karte faellig"><h2>Jetzt einnehmen</h2>` +
-      faellig.map(g => `<div class="zeit">${uhr(g.geplant)} Uhr</div>
+      faellig.map(g => `<div class="zeit">${g.soll ? `<s>${uhr(g.geplant)}</s> ` : ""}${uhr(g.soll || g.geplant)} Uhr</div>
         <ul class="medliste">${g.einnahmen.map(e => `<li style="display:flex;align-items:center;gap:10px">${pilleBild(e.medikament_id, e.foto, e.name, true)}<span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}</span></li>`).join("")}</ul>
         ${g.mahlzeit ? `<div class="hinweis">${esc(g.mahlzeit)}</div>` : ""}
         ${(g.hinweise || []).map(h => `<div class="hinweis">${esc(h)}</div>`).join("")}`).join("<br>") +
@@ -779,10 +784,12 @@ async function ladeHeute() {
       catch (e) { melden("fMeldung", e.message, true); }
     };
   } else if (daten.naechste.geplant) {
-    const heute = daten.naechste.geplant.slice(0, 10) === daten.jetzt.slice(0, 10);
-    const d = new Date(daten.naechste.geplant);
+    const n = daten.naechste, soll = n.soll || n.geplant;
+    const heute = soll.slice(0, 10) === daten.jetzt.slice(0, 10);
+    const d = new Date(soll);
     fk.innerHTML = einrichten + `<div class="karte"><h2>Nächste Einnahme</h2>
-      <div class="zeit">${heute ? "" : WT[(d.getDay() + 6) % 7] + " "}${uhr(daten.naechste.geplant)} Uhr</div>
+      <div class="zeit">${heute ? "" : WT[(d.getDay() + 6) % 7] + " "}${soll !== n.geplant ? `<s>${uhr(n.geplant)}</s> ` : ""}${uhr(soll)} Uhr</div>
+      ${soll !== n.geplant ? `<div class="info">Verschoben, weil gegessen wurde</div>` : ""}
       <ul class="medliste">${daten.naechste.medikamente.map(m => `<li>${esc(m)}</li>`).join("")}</ul></div>`;
   } else {
     fk.innerHTML = einrichten + `<div class="karte"><h2>Noch kein Plan</h2>
@@ -795,7 +802,7 @@ async function ladeHeute() {
   } else {
     liste.innerHTML = daten.gruppen.map(g => `
       <div class="gruppe">
-        <div class="kopf"><span class="zeit">${g.geplant ? uhr(g.geplant) : uhr(g.zeit)}</span>
+        <div class="kopf"><span class="zeit">${g.soll ? `<s>${uhr(g.geplant)}</s> ${uhr(g.soll)}` : g.geplant ? uhr(g.geplant) : uhr(g.zeit)}</span>
           <span class="abzeichen s-${g.status}">${g.geplant ? STATUS[g.status] : "zusätzlich"}</span></div>
         ${g.einnahmen.map(e => `<div class="einnahme">
           <span style="display:flex;align-items:center;gap:8px">${pilleBild(e.medikament_id, e.foto, e.name)}<span>${esc(menge(e.menge, e.einheit))} ${esc(e.name)}
@@ -847,6 +854,7 @@ function essenZeigen(e, jetztText) {
   let html = e.sperren.map(x => `<div class="rot ${x.fest ? "" : "vorauss"}" style="left:${pos(min(x.von))};width:calc(${pos(min(x.bis))} - ${pos(min(x.von))})"></div>`).join("");
   html += e.einnahmen.filter(x => x.zeit.slice(0, 10) === tag).map(x =>
     `<div class="tick ${x.fest ? "" : "vorauss"}" style="left:${pos(min(x.zeit))}" title="${esc(x.medikamente.join(", "))}"></div>`).join("");
+  html += (e.mahlzeiten || []).map(m => `<div class="mahl" style="left:${pos(min(m.zeit))}" title="gegessen ${uhr(m.zeit)}">🍽️</div>`).join("");
   html += `<div class="jetzt" style="left:${pos(jetzt)}"></div>`;
   for (let h = Math.ceil(anfang / 60); h <= 24; h += 3) html += `<div class="std" style="left:${pos(h * 60)}">${h}</div>`;
   $("essenBalken").innerHTML = `<div class="eb">${html}</div>`;
@@ -855,11 +863,45 @@ function essenZeigen(e, jetztText) {
   for (const x of e.sperren) { if (min(x.von) > a) frei.push([a, min(x.von)]); a = Math.max(a, min(x.bis)); }
   if (a < 1440) frei.push([a, 1440]);
   const verschoben = e.einnahmen.filter(x => x.fest && x.geplant && Math.abs(x.verschoben) >= 5);
+  const wegenEssen = e.einnahmen.filter(x => !x.fest && x.geplant && x.soll);
   $("essenText").innerHTML = `<b>Essen möglich:</b> ` + frei.map(([v, b]) => v === 0 ? `bis ${hm(b)}` : b === 1440 ? `ab ${hm(v)}` : `${hm(v)}–${hm(b)}`).join(" · ") +
     `<br>Rot = nichts essen; Striche = Einnahmen (gepunktet/schraffiert = noch nicht genommen, nach Plan).` +
     (verschoben.length ? `<br>Nach tatsächlicher Einnahme verschoben: ` + verschoben.map(x =>
-      `${uhr(x.geplant)} → ${uhr(x.zeit)}`).join(", ") : "");
+      `${uhr(x.geplant)} → ${uhr(x.zeit)}`).join(", ") : "") +
+    (wegenEssen.length ? `<br><b>Wegen Essen verschoben:</b> ` + wegenEssen.map(x =>
+      `${uhr(x.geplant)} → ${uhr(x.soll)} Uhr`).join(", ") : "") +
+    ((e.mahlzeiten || []).length ? `<br>🍽️ Außer der Reihe gegessen: ` + e.mahlzeiten.map(m =>
+      `${uhr(m.zeit)} <button class="klein" data-mahlzeit="${m.id}" title="Eintrag löschen" style="padding:2px 8px;min-height:0">✕</button>`).join(" ") : "");
+  $("essenText").querySelectorAll("button[data-mahlzeit]").forEach(b => b.onclick = async () => {
+    if (await frage("Diese Mahlzeit löschen? Die Einnahmezeiten werden dann wieder zurückgerechnet.",
+        [{text: "Löschen", wert: true, klasse: "gefahr"}, {text: "Abbrechen", wert: null}]) !== true) return;
+    try { await api("DELETE", `api/mahlzeit/${b.dataset.mahlzeit}`); await ladeHeute(); }
+    catch (err) { melden("essenMeldung", err.message, true); }
+  });
 }
+
+// Außerplanmäßig gegessen → betroffene Einnahmen rücken nach hinten
+$("gegessenKnopf").onclick = async () => {
+  const jetzt = lokalJetzt();
+  const ok = await frage(`<b>🍽️ Gegessen</b><br>Wann hast du gegessen?<br>
+    <input type="time" id="gegessenUm" value="${jetzt.slice(11, 16)}" style="margin-top:10px;font-size:20px">
+    <div class="info" style="margin-top:8px">Einnahmen, vor denen eine Weile nichts gegessen werden soll, rücken entsprechend nach hinten. Die Erinnerung kommt dann zur neuen Zeit.</div>`,
+    [{text: "Eintragen", wert: true, klasse: "primaer"}, {text: "Abbrechen", wert: null}]);
+  if (ok !== true) return;
+  const um = $("gegessenUm").value || jetzt.slice(11, 16);
+  let zeit = jetzt.slice(0, 11) + um;
+  if (zeit > jetzt) {          // z. B. 23:50 eingetragen, jetzt 00:10 → gestern
+    const d = new Date(zeit); d.setDate(d.getDate() - 1); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    zeit = d.toISOString().slice(0, 16);
+  }
+  try {
+    const r = await api("POST", "api/gegessen", {zeit});
+    await ladeHeute();
+    melden("essenMeldung", r.verschoben.length
+      ? "Verschoben: " + r.verschoben.map(v => `${uhr(v.geplant)} → ${uhr(v.soll)} Uhr`).join(", ")
+      : `Eingetragen (${uhr(r.zeit)} Uhr) – keine Einnahme musste verschoben werden.`);
+  } catch (err) { melden("essenMeldung", err.message, true); }
+};
 
 document.querySelectorAll("button[data-zustand]").forEach(b => b.onclick = async () => {
   try {

@@ -25,6 +25,7 @@ _LOGGER = logging.getLogger("medikamente")
 AKTION = re.compile(r"^MEDI_(OK|OKK|SPAETER|SKIP)_(?:(\d+)_)?(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})$")
 AKTION_TAGEBUCH = re.compile(r"^MEDI_TB_(?:(\d+)_)?(on|off|dyskinesie)$")
 AKTION_APOTHEKE = re.compile(r"^MEDI_(APO|BERATUNG)_(\d+)$")   # Plan an Apotheke / Beratung erledigt
+AKTION_ESSEN = re.compile(r"^MEDI_ESSEN_(\d+)$")   # „Habe gerade gegessen“
 AKTION_KARTE = re.compile(r"^MEDI_(KARTE|KARTEMIT|KARTEBEI)_(\d+)_(\d+)$")   # Person, Arzt
 
 STUFEN = {
@@ -529,7 +530,10 @@ class Dienst:
         """Titel der Erinnerung – mit Namen, wenn mehrere Personen eingerichtet sind."""
         if mehrere is None:
             mehrere = len(self.db.personen()) > 1
-        return f"💊 Medikamente {self.uhr(geplant)}" + (f" – {p['name']}" if mehrere else "")
+        z = self.db.eine("SELECT MAX(soll) AS soll FROM einnahmen WHERE geplant = ? AND person_id = ?",
+                         geplant, p["id"])
+        zeit = f"{self.uhr(z['soll'])} (statt {self.uhr(geplant)})" if z and z["soll"] else self.uhr(geplant)
+        return f"💊 Medikamente {zeit}" + (f" – {p['name']}" if mehrere else "")
 
     # --- Mitteilungen -----------------------------------------------------
 
@@ -816,6 +820,8 @@ class Dienst:
 
         for p in konfig.values():
             await self._vorab(p, jetzt)
+            # neu angelegte Einnahmen (Mitternacht, Planänderung) nach einer Mahlzeit verschieben
+            await self._soll_anpassen(p, jetzt)
 
         # Fällige, offene Einnahmen je Person und Zeitpunkt eskalieren
         gruppen = {}
@@ -843,13 +849,14 @@ class Dienst:
         await self.sensoren(jetzt)
 
     async def _eskalieren(self, p, jetzt, geplant, zeilen):
-        geplant_dt = self.lokal(geplant)
+        # Nach einer Mahlzeit verschoben: alles zählt ab der neuen Zeit
+        soll = self.lokal(max(z["soll"] or geplant for z in zeilen))
         # Nach der Höchstdauer als verpasst abschließen
-        if jetzt - geplant_dt >= timedelta(minutes=int(p["verpasst_nach_minuten"])):
+        if jetzt - soll >= timedelta(minutes=int(p["verpasst_nach_minuten"])):
             await self._verpasst(p, geplant, zeilen)
             return
 
-        start = self.lokal(max(z["start"] or geplant for z in zeilen))
+        start = max(soll, self.lokal(max(z["start"] or geplant for z in zeilen)))
         if jetzt < start:
             return                      # „Später“ läuft noch
         vergangen = (jetzt - start).total_seconds() / 60
@@ -926,7 +933,9 @@ class Dienst:
                                 f"Um {self.uhr(geplant)} Uhr sind die Medikamente dran – Einnahme "
                                 f"{mahlzeit_text(vorher, 0)}:\n"
                                 + "\n".join(self._medikamentliste(zeilen)),
-                                f"medi_vorab_{p['id']}_{geplant}", zeitkritisch=False)
+                                f"medi_vorab_{p['id']}_{geplant}",
+                                [(f"MEDI_ESSEN_{p['id']}", "🍽️ Habe gerade gegessen")],
+                                zeitkritisch=False)
 
     # --- Bestätigen -------------------------------------------------------
 
@@ -939,8 +948,10 @@ class Dienst:
             if geplant:
                 zeilen = self.db.termin_offen(pers, geplant)
             else:
-                # alles Fällige plus das, was in den nächsten 30 Minuten ansteht
-                zeilen = self.db.offene_bis(self.text(jetzt + timedelta(minutes=30)), pers)
+                # alles Fällige plus das, was in den nächsten 30 Minuten ansteht –
+                # außer Einnahmen, die wegen einer Mahlzeit verschoben sind
+                zeilen = [z for z in self.db.offene_bis(self.text(jetzt + timedelta(minutes=30)), pers)
+                          if not z["soll"] or z["soll"] <= jetzt_t]
             if not zeilen:
                 return 0
             gruppen = {}
@@ -1057,6 +1068,83 @@ class Dienst:
         await self.ha.event_ausloesen("medikamente_genommen", {
             "person": p["name"], "geplant": None, "quelle": quelle, "zusaetzlich": True,
             "medikamente": [f"{menge_text(menge, m['einheit'])} {m['name']}"]})
+
+    # --- Außerplanmäßig gegessen --------------------------------------------
+
+    def _soll_berechnen(self, pers, jetzt):
+        """Sollzeiten offener Einnahmen nach eingetragenen Mahlzeiten.
+
+        Soll vor der Einnahme eine Weile nichts gegessen werden („vorher“), schiebt
+        eine Mahlzeit in dieser Pause – oder nach der noch nicht genommenen
+        Einnahme – sie auf Mahlzeit + Pause. Gibt {geplant: (alt, neu, zeilen)}.
+        """
+        von = jetzt - timedelta(hours=24)
+        mahlzeiten = [self.lokal(m["zeit"]) for m in self.db.mahlzeiten(
+            pers, self.text(von), self.text(jetzt + timedelta(minutes=2)))]
+        gruppen = {}
+        for z in self.db.alle("SELECT * FROM einnahmen WHERE person_id = ? AND status = 'offen' "
+                              "AND geplant >= ?", pers, self.text(von)[:16]):
+            gruppen.setdefault(z["geplant"], []).append(z)
+        ergebnis = {}
+        for geplant, zeilen in gruppen.items():
+            vorher, _, _ = self._essen_hinweise(zeilen)
+            soll = self.lokal(geplant)
+            if vorher:
+                pause = timedelta(minutes=vorher)
+                for m in mahlzeiten:
+                    if m > soll - pause:
+                        soll = max(soll, m + pause)
+            neu = None if soll == self.lokal(geplant) else self.text(soll)
+            ergebnis[geplant] = (zeilen[0]["soll"], neu, zeilen)
+        return ergebnis
+
+    async def _soll_anpassen(self, p, jetzt):
+        """Verschobene Zeiten speichern; laufende Erinnerungen beginnen neu."""
+        geaendert = []
+        for geplant, (alt, neu, zeilen) in sorted(self._soll_berechnen(p["id"], jetzt).items()):
+            if alt == neu:
+                continue
+            self.db.ausfuehren("UPDATE einnahmen SET soll = ?, stufe = 0, letzte_meldung = NULL "
+                               "WHERE geplant = ? AND person_id = ? AND status = 'offen'",
+                               neu, geplant, p["id"])
+            if any(z["stufe"] for z in zeilen):
+                await self._mitteilungen_loeschen(p, geplant, zeilen)
+            geaendert.append({"geplant": geplant, "soll": neu or geplant,
+                              "medikamente": self._medikamentliste(zeilen)})
+            _LOGGER.info("%s: Einnahme %s wegen Mahlzeit → %s", p["name"], geplant,
+                         self.uhr(neu or geplant))
+        return geaendert
+
+    async def gegessen(self, pers, zeit=None, quelle="web"):
+        """Außerplanmäßige Mahlzeit eintragen; betroffene Einnahmen rücken nach hinten."""
+        async with self.sperre:
+            p = self.konfig(pers)
+            jetzt = self.jetzt()
+            zeit = self._zeit_pruefen(zeit, "Uhrzeit")[:16] + ":00"
+            if self.lokal(zeit) < jetzt - timedelta(hours=12):
+                raise ValueError("Die Mahlzeit liegt zu weit zurück")
+            mid = self.db.mahlzeit_eintragen(pers, zeit)
+            geaendert = await self._soll_anpassen(p, jetzt)
+        await self.ha.event_ausloesen("medikamente_gegessen", {
+            "person": p["name"], "zeit": zeit, "quelle": quelle, "verschoben": geaendert})
+        if quelle != "web":
+            text = "\n".join(f"{self.uhr(g['geplant'])} → {self.uhr(g['soll'])} Uhr: "
+                             + ", ".join(g["medikamente"]) for g in geaendert) \
+                or "Keine Einnahme musste verschoben werden."
+            await self.push(p["benachrichtigen"], f"🍽️ Gegessen um {self.uhr(zeit)} Uhr", text,
+                            f"medi_essen_{pers}", zeitkritisch=False)
+        await self.sensoren(jetzt, erzwingen=True)
+        return {"id": mid, "zeit": zeit, "verschoben": geaendert}
+
+    async def mahlzeit_loeschen(self, pers, mid):
+        async with self.sperre:
+            p = self.konfig(pers)
+            jetzt = self.jetzt()
+            if not self.db.mahlzeit_loeschen(pers, mid):
+                raise ValueError("Mahlzeit nicht gefunden")
+            geaendert = await self._soll_anpassen(p, jetzt)
+        await self.sensoren(jetzt, erzwingen=True)
+        return geaendert
 
     async def tagebuch(self, pers, zustand, notiz="", quelle="web"):
         # Ältere Befehle/Automationen: „schlaf“ = eingeschlafen, „wach“ = aufgewacht
@@ -1210,6 +1298,12 @@ class Dienst:
                 await self._karte_vermerken(self.konfig(pers), arzt)
             elif arzt:
                 await self.karte_eingelesen(pers, aid, mitgenommen=m.group(1) == "KARTEMIT")
+            return
+        m = AKTION_ESSEN.match(aktion)
+        if m:
+            pers = int(m.group(1))
+            if self.db.person(pers):
+                await self.gegessen(pers, quelle="push")
             return
         m = AKTION_TAGEBUCH.match(aktion)
         if m:
@@ -1759,8 +1853,10 @@ class Dienst:
             stati = {e["status"] for e in g["einnahmen"]}
             g["status"] = "offen" if "offen" in stati else \
                 ("genommen" if stati == {"genommen"} else sorted(stati)[0])
-            g["faellig"] = g["geplant"] is not None and g["geplant"] <= self.text(jetzt)[:16] \
-                and g["status"] == "offen"
+            g["soll"] = max((e["soll"] for e in g["einnahmen"]
+                             if e["soll"] and e["status"] == "offen"), default=None)
+            g["faellig"] = g["geplant"] is not None and g["status"] == "offen" \
+                and (g["soll"] or g["geplant"]) <= self.text(jetzt)
             if g["geplant"]:
                 vorher, nachher, hinweise = self._essen_hinweise(g["einnahmen"])
                 g["essen_vorher"], g["essen_nachher"], g["hinweise"] = vorher, nachher, hinweise
@@ -1788,23 +1884,27 @@ class Dienst:
                 zeit, fest = self.lokal(z["zeitpunkt"]), True
             else:
                 zeit = max(self.lokal(z["geplant"]),
-                           self.lokal(z["start"]) if z["start"] else self.lokal(z["geplant"]))
+                           self.lokal(z["start"]) if z["start"] else self.lokal(z["geplant"]),
+                           self.lokal(z["soll"]) if z["soll"] else self.lokal(z["geplant"]))
                 if zeit < jetzt:
                     zeit = jetzt.replace(second=0, microsecond=0)
                 fest = False
             schluessel = (z["geplant"] or z["zeitpunkt"], z["status"] == "genommen", zeit)
             gruppen.setdefault(schluessel, {"zeit": zeit, "fest": fest, "geplant": z["geplant"],
+                                            "soll": z["soll"],
                                             "zeilen": []})["zeilen"].append(z)
         einnahmen, sperren = [], []
         for g in sorted(gruppen.values(), key=lambda g: g["zeit"]):
             vorher, nachher, _ = self._essen_hinweise(g["zeilen"])
             # Die Pause vorher beginnt nach Plan (die Tablette kam ja erst später); bei früherer Einnahme entsprechend früher
-            beginn = min(g["zeit"], self.lokal(g["geplant"])) if g["geplant"] else g["zeit"]
+            # – nach einer Mahlzeit ab der verschobenen Zeit (die Pause beginnt mit dem Essen)
+            bezug = g["soll"] or g["geplant"]
+            beginn = min(g["zeit"], self.lokal(bezug)) if bezug else g["zeit"]
             von, bis = beginn - timedelta(minutes=vorher), g["zeit"] + timedelta(minutes=nachher)
             if bis <= tag_start or von >= tag_ende:
                 continue
             einnahmen.append({"zeit": self.text(g["zeit"]), "fest": g["fest"],
-                              "geplant": g["geplant"],
+                              "geplant": g["geplant"], "soll": g["soll"],
                               "verschoben": int((g["zeit"] - self.lokal(g["geplant"])).total_seconds() // 60)
                               if g["geplant"] else 0,
                               "medikamente": self._medikamentliste(g["zeilen"])})
@@ -1826,13 +1926,15 @@ class Dienst:
         else:
             status = {"essen": True, "bis": self.text(naechste[0]) if naechste else None,
                       "fest": naechste[2] if naechste else True}
-        return {"status": status, "einnahmen": einnahmen,
+        mahlzeiten = [{"id": m["id"], "zeit": m["zeit"]} for m in self.db.mahlzeiten(
+            pers, self.text(tag_start), self.text(tag_ende))]
+        return {"status": status, "einnahmen": einnahmen, "mahlzeiten": mahlzeiten,
                 "sperren": [{"von": self.text(max(v, tag_start)), "bis": self.text(min(b, tag_ende)),
                              "fest": f} for v, b, f in zusammen]}
 
     def naechste(self, pers, jetzt):
         z = self.db.eine("SELECT geplant FROM einnahmen WHERE status = 'offen' AND person_id = ? "
-                         "ORDER BY geplant LIMIT 1", pers)
+                         "ORDER BY COALESCE(soll, geplant) LIMIT 1", pers)
         if z:
             return z["geplant"], self.db.termin_offen(pers, z["geplant"])
         # nächster Planeintrag ab morgen (falls heute alles erledigt)
@@ -1862,8 +1964,10 @@ class Dienst:
         pers, name = person["id"], person["name"]
         ps = slug(name)
         geplant, zeilen = self.naechste(pers, jetzt)
+        soll = max((z.get("soll") or geplant for z in zeilen), default=geplant)
         await self.ha.zustand_setzen(f"sensor.medikamente_{ps}_naechste_einnahme",
-                                     self.lokal(geplant).isoformat() if geplant else "unknown", {
+                                     self.lokal(soll).isoformat() if geplant else "unknown", {
+            "geplant": self.lokal(geplant).isoformat() if geplant else None,
             "friendly_name": f"{name}: nächste Medikamenteneinnahme",
             "device_class": "timestamp", "icon": "mdi:pill-multiple",
             "medikamente": self._medikamentliste(zeilen) if zeilen else []})

@@ -261,10 +261,29 @@ das: nichts essen von **16:00 bis 17:30**.
 - Noch nicht genommene Einnahmen sind schraffiert und zählen nach Plan; ist
   eine überfällig, dauert die Pause, bis sie bestätigt ist.
 
-### 5.3 Hinweise
+### 5.3 Doch gegessen? „Ich habe gegessen“
+
+Wer in der Pause vor einer Einnahme trotzdem etwas gegessen hat, tippt in der
+Karte **Essen** auf **🍽️ Ich habe gegessen** und bestätigt die Uhrzeit (auch
+nachträglich änderbar, z. B. „vor zehn Minuten“).
+
+- Jede noch offene Einnahme, vor der eine Weile nichts gegessen werden soll,
+  rückt nach hinten: Mahlzeit **19:25** + 1 Stunde Pause → die
+  20-Uhr-Tablette ist jetzt um **20:25** dran.
+- Erinnerung, Eskalation und „Verpasst“ zählen ab der neuen Zeit. In
+  **Heute** steht dann ~~20:00~~ **20:25**, die Mitteilung heißt
+  „Medikamente 20:25 (statt 20:00)“.
+- Einnahmen, für die die Pause schon reicht, bleiben, wie sie sind.
+- Die Mahlzeit erscheint als 🍽️ auf der Zeitachse. Falsch eingetragen? Mit
+  **✕** daneben löschen – die Zeiten werden zurückgerechnet.
+- Der Hinweis **Jetzt nichts mehr essen** hat dafür einen eigenen Knopf
+  **🍽️ Habe gerade gegessen**.
+
+### 5.4 Hinweise
 
 - **Jetzt nichts mehr essen** – kommt vor einer Einnahme, wenn „nach der
-  Mahlzeit“ eingetragen ist (abschaltbar unter Eskalation).
+  Mahlzeit“ eingetragen ist (abschaltbar unter Eskalation). Mit dem Knopf
+  **🍽️ Habe gerade gegessen** wird die Einnahme gleich verschoben.
 - **Essen wieder möglich** – kommt nach der Einnahme, wenn die Wartezeit um
   ist.
 
@@ -673,6 +692,10 @@ erinnert.
 
 **Ich nehme eine Tablette später als geplant – stimmen die Essenszeiten?**
 Ja. Die Karte **Essen** rechnet mit der tatsächlichen Einnahmezeit.
+
+**Ich habe in der Pause vor einer Einnahme gegessen.**
+In der Karte **Essen** auf **🍽️ Ich habe gegessen** – die betroffenen
+Einnahmen rücken um die nötige Pause nach hinten (siehe 5.3).
 
 **Die Packung wird nicht erkannt.**
 Näher heran, ohne Spiegelung – oder die PZN eintippen. Kennt die App die PZN

@@ -37,6 +37,7 @@ def optionen_laden():
 #   input: {"aktion": "genommen", "person": "Peter", "geplant": "2026-11-28T08:00"}
 #   input: {"aktion": "spaeter", "person": "Peter"}
 #   input: {"aktion": "ausgelassen", "person": "Peter", "geplant": "2026-11-28T08:00"}
+#   input: {"aktion": "gegessen", "person": "Peter"}   (außerplanmäßig gegessen; optional "zeit")
 #   input: {"aktion": "tagebuch", "person": "Peter", "zustand": "off", "notiz": "Treppe schwer"}
 #          zustand: on | off | dyskinesie | eingeschlafen | aufgewacht
 # --------------------------------------------------------------------------
@@ -64,6 +65,8 @@ async def befehl_ausfuehren(d, befehl):
                 _LOGGER.warning("ausgelassen benötigt „geplant“")
                 return
             await d.auslassen(pers, geplant, quelle)
+        elif aktion == "gegessen":
+            await d.gegessen(pers, befehl.get("zeit") or None, quelle)
         elif aktion == "tagebuch":
             await d.tagebuch(pers, str(befehl.get("zustand", "")).lower(),
                              str(befehl.get("notiz") or ""), quelle)
