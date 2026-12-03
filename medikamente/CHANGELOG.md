@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.29.0
+- **Ankündigung vor der Einnahme:** standardmäßig 5 Minuten vorher erscheint „⏳ Medikamente 20:00“ lautlos auf Sperrbildschirm und Watch – schon mit „Genommen / Später / Auslassen“. Zur Einnahmezeit ersetzt die richtige Erinnerung (mit Ton) sie. Einstellbar unter Eskalation (0 = aus); berücksichtigt nach einer Mahlzeit verschobene Zeiten
+
 ## 1.28.0
 - **„🍽️ Ich habe gegessen“** (Karte Essen): Mahlzeit außer der Reihe eintragen, auch nachträglich mit Uhrzeit. Offene Einnahmen, vor denen eine Weile nichts gegessen werden soll, rücken um die nötige Pause nach hinten (z. B. gegessen 19:25 → 20-Uhr-Tablette um 20:25). Erinnerung, Eskalation und „Verpasst“ zählen ab der neuen Zeit; in Heute steht ~~20:00~~ 20:25, die Mitteilung heißt „Medikamente 20:25 (statt 20:00)“
 - Mahlzeit als 🍽️ auf der Zeitachse, mit ✕ löschbar (Zeiten werden zurückgerechnet)

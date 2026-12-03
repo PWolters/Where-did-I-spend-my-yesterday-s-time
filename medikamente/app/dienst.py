@@ -82,6 +82,7 @@ PERSON_STANDARD = {
     "stufe_kontakte_minuten": 45,
     "verpasst_nach_minuten": 120,
     "schlummern_minuten": 10,
+    "ankuendigung_minuten": 5,      # so viele Min. vorher lautlos auf den Sperrbildschirm (0 = aus)
     # Vorrat & Tagebuch
     "vorrat_warnung_tage": 7,
     "vorrat_uhrzeit": "09:00",
@@ -96,7 +97,7 @@ BEREICHE = {
     "kritisch_lautstaerke": (10, 100), "rezept_ab_tage": (1, 60), "rezept_vorlauf_tage": (1, 90),
     "wiederholen_minuten": (0, 120), "stufe_durchsage_minuten": (0, 240),
     "stufe_anruf_minuten": (0, 240), "stufe_kontakte_minuten": (0, 240),
-    "verpasst_nach_minuten": (15, 720), "schlummern_minuten": (1, 120),
+    "verpasst_nach_minuten": (15, 720), "schlummern_minuten": (1, 120), "ankuendigung_minuten": (0, 60),
     "vorrat_warnung_tage": (0, 60), "tagebuch_abfrage_stunden": (0, 12),
 }
 UHRZEIT_FELDER = ("vorrat_uhrzeit", "tagebuch_von", "tagebuch_bis")
@@ -548,7 +549,8 @@ class Dienst:
                 "hinweiston": p.get("erinnerung_ton") or "default"}
 
     async def push(self, ziel, titel, text, tag, aktionen=None, kritisch=False,
-                   zeitkritisch=True, ton="default", lautstaerke=100, hinweiston="default"):
+                   zeitkritisch=True, ton="default", lautstaerke=100, hinweiston="default",
+                   lautlos=False):
         if not ziel:
             _LOGGER.warning("Keine Mitteilung gesendet – kein Benachrichtigungsdienst gewählt (%s)",
                             titel)
@@ -564,6 +566,10 @@ class Dienst:
             daten["ttl"] = 0
             daten["priority"] = "high"
             daten["channel"] = "alarm_stream"
+        elif lautlos:
+            # ohne „sound“ erscheint sie lautlos auf dem Sperrbildschirm (auch im Fokus)
+            daten["push"] = {"interruption-level": "time-sensitive"}
+            daten["priority"] = "high"
         elif zeitkritisch:
             # Mit Ton: ohne „sound“ stellt iOS die Mitteilung lautlos zu – dann klingelt weder
             # das iPhone noch tippt die Apple Watch an.
@@ -822,6 +828,7 @@ class Dienst:
             await self._vorab(p, jetzt)
             # neu angelegte Einnahmen (Mitternacht, Planänderung) nach einer Mahlzeit verschieben
             await self._soll_anpassen(p, jetzt)
+            await self._ankuendigen(p, jetzt)
 
         # Fällige, offene Einnahmen je Person und Zeitpunkt eskalieren
         gruppen = {}
@@ -910,6 +917,29 @@ class Dienst:
         if max(z["stufe"] for z in zeilen) >= 5:
             for kontakt in p["kontakte"]:
                 await self.push_loeschen(kontakt, f"medi_k_{p['id']}_{geplant}")
+
+    async def _ankuendigen(self, p, jetzt):
+        """Ein paar Minuten vor der Einnahme lautlos auf den Sperrbildschirm.
+
+        Gleicher Tag wie die Erinnerung – die ersetzt die Ankündigung dann einfach.
+        """
+        minuten = int(p.get("ankuendigung_minuten") or 0)
+        if not minuten:
+            return
+        gruppen = {}
+        for z in self.db.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND person_id = ? "
+                              "AND COALESCE(soll, geplant) > ? AND COALESCE(soll, geplant) <= ?",
+                              p["id"], self.text(jetzt), self.text(jetzt + timedelta(minutes=minuten))):
+            gruppen.setdefault(z["geplant"], []).append(z)
+        for geplant, zeilen in gruppen.items():
+            soll = max(z["soll"] or geplant for z in zeilen)
+            schluessel = f"p{p['id']}_ankuendigung_{geplant}_{soll}"
+            if self.db.schon_gesendet(schluessel) or max(z["stufe"] for z in zeilen):
+                continue
+            self.db.als_gesendet(schluessel, self.text(jetzt))
+            await self.push(p["benachrichtigen"], self._titel(p, geplant).replace("💊", "⏳", 1),
+                            f"Gleich dran (um {self.uhr(soll)} Uhr):\n" + self._erinnerungstext(zeilen),
+                            f"medi_{p['id']}_{geplant}", self._aktionen(p, geplant), lautlos=True)
 
     async def _vorab(self, p, jetzt):
         """Hinweis vor der Einnahme, ab wann nichts mehr gegessen werden soll."""

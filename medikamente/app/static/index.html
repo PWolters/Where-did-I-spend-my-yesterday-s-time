@@ -508,6 +508,8 @@
         <label class="feld">„Später“ (Min.) <input type="number" min="1" max="120" id="sSchlummern"></label>
         <label class="feld">Verpasst nach <input type="number" min="15" max="720" id="sVerpasst"></label>
       </div>
+      <label class="feld">Ankündigung vorher (Min., 0 = aus) <input type="number" min="0" max="60" id="sAnkuendigung"></label>
+      <div class="info" style="margin-top:-4px;margin-bottom:10px">Erscheint lautlos auf dem Sperrbildschirm und der Watch, schon mit „Genommen“. Zur Einnahmezeit ersetzt die richtige Erinnerung sie.</div>
       <label class="feld" style="display:flex;gap:10px;align-items:center;color:var(--text)"><input type="checkbox" id="sVorab" style="width:22px;height:22px;min-height:0;flex:none"> Vorher melden, ab wann nichts mehr gegessen werden soll</label>
     </div>
     <div class="karte">
@@ -1742,6 +1744,7 @@ async function ladeEinstellungen() {
   $("sDurchsage").value = w.stufe_durchsage_minuten; $("sKontakte").value = w.stufe_kontakte_minuten;
   $("sNurZuhause").checked = !!w.durchsage_nur_zuhause; $("sVorab").checked = !!w.vorab_erinnerung;
   $("sSchlummern").value = w.schlummern_minuten; $("sVerpasst").value = w.verpasst_nach_minuten;
+  $("sAnkuendigung").value = w.ankuendigung_minuten ?? 5;
   $("aModus").value = w.anruf_modus; $("sAnruf").value = w.stufe_anruf_minuten;
   $("aNummer").value = w.anruf_nummer || "";
   optionen($("aSkript"), l.skripte || [], w.anruf_skript, "– bitte wählen –");
@@ -1897,6 +1900,7 @@ $("eSpeichern").onclick = async () => {
       stufe_durchsage_minuten: $("sDurchsage").value, stufe_kontakte_minuten: $("sKontakte").value,
       durchsage_nur_zuhause: $("sNurZuhause").checked, vorab_erinnerung: $("sVorab").checked,
       schlummern_minuten: $("sSchlummern").value, verpasst_nach_minuten: $("sVerpasst").value,
+      ankuendigung_minuten: $("sAnkuendigung").value,
       anruf_modus: $("aModus").value, stufe_anruf_minuten: $("sAnruf").value,
       anruf_nummer: $("aNummer").value, anruf_skript: $("aSkript").value,
       vorrat_warnung_tage: $("vTage").value, vorrat_uhrzeit: $("vUhrzeit").value,

@@ -281,6 +281,11 @@ nachträglich änderbar, z. B. „vor zehn Minuten“).
 
 ### 5.4 Hinweise
 
+- **⏳ Ankündigung** – ein paar Minuten vor jeder Einnahme (Standard 5, unter
+  **Einstellungen → Eskalation**, 0 = aus) steht sie lautlos auf dem
+  Sperrbildschirm und der Watch, schon mit **Genommen**. Zur Einnahmezeit
+  ersetzt die richtige Erinnerung sie.
+
 - **Jetzt nichts mehr essen** – kommt vor einer Einnahme, wenn „nach der
   Mahlzeit“ eingetragen ist (abschaltbar unter Eskalation). Mit dem Knopf
   **🍽️ Habe gerade gegessen** wird die Einnahme gleich verschoben.
