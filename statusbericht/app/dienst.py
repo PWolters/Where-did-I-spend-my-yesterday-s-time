@@ -172,12 +172,18 @@ class Dienst:
 
     # --- Ablauf -----------------------------------------------------------
 
-    async def erstellen(self, von: date, bis: date = None, drucken_an=None, mailen_an=None):
+    async def erstellen(self, von: date, bis: date = None, drucken_an=None, mailen_an=None,
+                        personen=None, mit_zeiten=None):
         """
         Erstellt den Bericht für einen Tag (bis leer oder gleich von) oder
         einen Zeitraum. drucken_an/mailen_an: None = laut Konfiguration.
+        personen:   Liste von person-Entitäten, None/leer = Standardauswahl
+        mit_zeiten: Tagesablauf mit genauen Uhrzeiten (None = beim Tagesbericht ja,
+                    beim Zeitraum nein)
         """
         bis = bis or von
+        if mit_zeiten is None:
+            mit_zeiten = von == bis
         if drucken_an is None:
             drucken_an = self.optionen.get("drucken", False)
         if mailen_an is None:
@@ -195,7 +201,7 @@ class Dienst:
                 ergebnis["fehler"].append(str(e))
                 return await self._abschluss(ergebnis)
             try:
-                await self._pdf_erzeugen(von, bis)
+                await self._pdf_erzeugen(von, bis, personen, bool(mit_zeiten))
             except Exception as e:
                 _LOGGER.exception("Bericht %s fehlgeschlagen", datei)
                 ergebnis["fehler"].append(f"Erstellen: {e}")
@@ -231,11 +237,16 @@ class Dienst:
             "statusbericht_fertig" if ok else "statusbericht_fehler", ergebnis)
         return ergebnis
 
-    async def _pdf_erzeugen(self, von, bis):
+    async def _pdf_erzeugen(self, von, bis, gewuenscht=None, mit_zeiten=True):
         start, ende = bericht.zeitraum_grenzen(von, bis, self.tz)
 
         vorhanden = await self.ha.personen()
-        personen_ids = [p for p in self.auswahl if p in vorhanden] or vorhanden
+        if gewuenscht:
+            personen_ids = [p for p in gewuenscht if p in vorhanden]
+            if not personen_ids:
+                raise RuntimeError("Keine der gewählten Personen gibt es in Home Assistant")
+        else:
+            personen_ids = [p for p in self.auswahl if p in vorhanden] or vorhanden
         if not personen_ids:
             raise RuntimeError("Keine person-Entitäten gefunden")
 
@@ -258,10 +269,10 @@ class Dienst:
         tmp = pfad + ".tmp"
         if von == bis:
             await asyncio.to_thread(bericht.pdf_erzeugen, tmp, von, self.tz,
-                                    personen, farben)
+                                    personen, farben, None, mit_zeiten)
         else:
             await asyncio.to_thread(bericht.pdf_zeitraum_erzeugen, tmp, von, bis,
-                                    self.tz, personen, farben)
+                                    self.tz, personen, farben, None, 5, mit_zeiten)
         os.replace(tmp, pfad)
         _LOGGER.info("Bericht erstellt: %s", pfad)
         return pfad
@@ -337,7 +348,8 @@ RHYTHMEN = {"taeglich": "täglich", "woechentlich": "wöchentlich", "monatlich":
 
 
 def automation_bauen(slug, automation_id, name, zeitraum, rhythmus, uhrzeit,
-                     wochentag=0, monatstag=1, drucken_an=True, mailen_an=False):
+                     wochentag=0, monatstag=1, drucken_an=True, mailen_an=False,
+                     personen=None, personen_namen=None, mit_zeiten=True):
     """Baut die Konfiguration einer HA-Automation, die den Bericht erstellt."""
     if zeitraum not in RELATIVE_ZEITRAEUME:
         raise ValueError(f"Unbekannter Zeitraum: {zeitraum}")
@@ -366,8 +378,19 @@ def automation_bauen(slug, automation_id, name, zeitraum, rhythmus, uhrzeit,
         wann = "täglich"
 
     aktionen = [w for w, an in (("drucken", drucken_an), ("mailen", mailen_an)) if an]
+    wer = ", ".join(personen_namen or personen or []) or "alle Personen der Standardauswahl"
     beschreibung = (f"Erstellt vom Add-on Statusbericht: {wann} um {uhrzeit} Uhr – "
-                    f"{RELATIVE_ZEITRAEUME[zeitraum]}, {' und '.join(aktionen)}.")
+                    f"{RELATIVE_ZEITRAEUME[zeitraum]} für {wer}"
+                    f"{', mit genauen Uhrzeiten' if mit_zeiten else ''}, {' und '.join(aktionen)}.")
+    eingabe = {
+        "aktion": "erstellen",
+        "zeitraum": zeitraum,
+        "drucken": bool(drucken_an),
+        "mailen": bool(mailen_an),
+        "mit_zeiten": bool(mit_zeiten),
+    }
+    if personen:
+        eingabe["personen"] = list(personen)
     return {
         "id": automation_id,
         "alias": name.strip() or f"Statusbericht {RELATIVE_ZEITRAEUME[zeitraum]}",
@@ -378,12 +401,7 @@ def automation_bauen(slug, automation_id, name, zeitraum, rhythmus, uhrzeit,
             "action": "hassio.addon_stdin",
             "data": {
                 "addon": slug,
-                "input": {
-                    "aktion": "erstellen",
-                    "zeitraum": zeitraum,
-                    "drucken": bool(drucken_an),
-                    "mailen": bool(mailen_an),
-                },
+                "input": eingabe,
             },
         }],
         "mode": "single",

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.0
+- Neu: Personen direkt beim Erstellen auswählen („Wer?“) – im Bericht und in der Automation; die bisherige Auswahl heißt jetzt „Standardauswahl“ (gilt für den täglichen Bericht)
+- Neu: Abschnitt „Tagesablauf“ mit genauen Uhrzeiten von–bis und Dauer je Station; beim Zeitraum-Bericht je Tag, über „genaue Uhrzeiten“ zuschaltbar
+- Automationen und `hassio.addon_stdin` verstehen `personen` und `mit_zeiten`
+- Mehrseitige Tagesberichte mit Seitenzahl; Blöcke einer Person bzw. eines Tages werden nicht auf zwei Seiten verteilt
+
 ## 1.4.2
 - Behoben: Die Vorschau des Berichts war leer (ohne Text), weil im Container keine Schrift vorhanden war. Die Schrift (Liberation Sans) wird jetzt mitinstalliert und ins PDF eingebettet – das PDF zeigt den Text damit auf jedem Gerät und Drucker korrekt an
 

@@ -9,6 +9,10 @@ und verschickt sie auf Wunsch per E-Mail.
   jeder Ort (Zone) in eigener Farbe
 - **Längste Aufenthalte** – je Person die drei Orte mit der größten
   Gesamtdauer („Unterwegs“ und „Unbekannt“ zählen nicht als Ort)
+- **Tagesablauf** – je Person jede Station mit genauer Uhrzeit von–bis und
+  Dauer (z. B. `07:40 – 08:05  Unterwegs  25 Min.`). Beim Tagesbericht
+  standardmäßig an, beim Zeitraum-Bericht über „genaue Uhrzeiten“ zuschaltbar
+  (dann je Tag ein Block)
 
 Die Namen kommen aus den Anzeigenamen der `person`-Entitäten, die Orte aus
 den Namen eurer Zonen.
@@ -48,11 +52,14 @@ recorder:
 | `absender` | Absenderadresse – Pflicht, wenn der SMTP-Benutzer keine E-Mail-Adresse ist |
 | `aufbewahrung_tage` | Ältere Berichte löschen, `0` = nie |
 
-### Bewohner
+### Personen
 
-Welche Personen im Bericht erscheinen, wählst du in der Weboberfläche unter
-**Bewohner** aus der Liste deiner `person`-Entitäten. Sind alle angehakt,
-kommen neu angelegte Personen automatisch dazu.
+Unter **Bericht erstellen** und **Automation erstellen** wählst du bei
+**Wer?** direkt aus, welche Personen im Bericht erscheinen.
+
+Die **Standardauswahl** gilt für den eingebauten täglichen Bericht und ist
+oben vorausgewählt. Sind dort alle angehakt, kommen neu angelegte Personen
+automatisch dazu.
 
 ### Drucker
 
@@ -110,6 +117,10 @@ data:
     # bis: "2026-11-30"
     drucken: true            # optional, nur bei "erstellen"
     mailen: false            # optional, nur bei "erstellen"
+    personen:                # optional, sonst Standardauswahl
+      - person.peter
+      - person.sohn
+    mit_zeiten: true         # optional: Tagesablauf mit genauen Uhrzeiten
 ```
 
 ## Events

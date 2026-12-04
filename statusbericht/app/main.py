@@ -39,6 +39,9 @@ def optionen_laden():
 #   input: {"aktion": "mailen", "von": "2026-11-01", "bis": "2026-11-26"}
 #   input: {"aktion": "erstellen", "zeitraum": "vormonat", "drucken": true}
 #          zeitraum: gestern | letzte_7_tage | letzte_30_tage | vorwoche | vormonat
+#   optional bei "erstellen":
+#          personen: ["person.peter", "person.sohn"]   (sonst Standardauswahl)
+#          mit_zeiten: true                             (Tagesablauf mit Uhrzeiten)
 # --------------------------------------------------------------------------
 
 def _zeitraum(d, befehl):
@@ -67,7 +70,11 @@ async def befehl_ausfuehren(d, befehl):
         von, bis = _zeitraum(d, befehl)
         _LOGGER.info("Befehl: %s für %s bis %s", aktion, von, bis)
         if aktion == "erstellen":
-            await d.erstellen(von, bis, befehl.get("drucken"), befehl.get("mailen"))
+            personen = befehl.get("personen")
+            if isinstance(personen, str):
+                personen = [p.strip() for p in personen.split(",") if p.strip()]
+            await d.erstellen(von, bis, befehl.get("drucken"), befehl.get("mailen"),
+                              personen=personen or None, mit_zeiten=befehl.get("mit_zeiten"))
         elif aktion == "drucken":
             await d.drucken(dienst.dateiname(von, bis))
         elif aktion == "mailen":

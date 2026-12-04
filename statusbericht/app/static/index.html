@@ -50,6 +50,14 @@
     border: 1px solid var(--linie); border-radius: 8px; padding: 8px 10px; }
   .meldung a { color: var(--akzent); }
   .schnell button { padding: 4px 10px; font-size: 13px; border-radius: 14px; }
+  .feldname { font-size: 13px; color: var(--leise); margin: 12px 0 6px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+  .chips label { cursor: pointer; }
+  .chips input { position: absolute; opacity: 0; pointer-events: none; }
+  .chips span { display: inline-block; padding: 7px 14px; border-radius: 18px; font-size: 14px;
+                border: 1px solid var(--linie); background: var(--karte); color: var(--text); }
+  .chips input:checked + span { background: var(--akzent); border-color: var(--akzent); color: #fff; }
+  .chips input:focus-visible + span { outline: 2px solid var(--akzent); outline-offset: 2px; }
   .personen { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
   .personen label { font-size: 15px; }
   .personen .klein { margin-left: 4px; }
@@ -78,6 +86,11 @@
       <button data-z="7">Letzte 7 Tage</button>
       <button data-z="30">Letzte 30 Tage</button>
       <button data-z="vormonat">Vormonat</button>
+    </div>
+    <div class="feldname">Wer?</div>
+    <div class="chips" id="rPersonen">…</div>
+    <div class="zeile">
+      <label><input type="checkbox" id="mitZeiten" checked> genaue Uhrzeiten</label>
     </div>
     <div class="zeile">
       <label><input type="checkbox" id="mitDruck"> drucken</label>
@@ -119,6 +132,11 @@
         <input type="text" id="aName" placeholder="z. B. Statusbericht Vorwoche">
       </label>
     </div>
+    <div class="feldname">Wer?</div>
+    <div class="chips" id="aPersonen">…</div>
+    <div class="zeile">
+      <label><input type="checkbox" id="aZeiten" checked> genaue Uhrzeiten</label>
+    </div>
     <div class="zeile" style="margin-top:10px">
       <label><input type="checkbox" id="aDrucken" checked> drucken</label>
       <label><input type="checkbox" id="aMailen"> mailen</label>
@@ -128,8 +146,8 @@
   </section>
 
   <section class="karte">
-    <h2>Bewohner</h2>
-    <div class="info">Welche Personen erscheinen im Bericht?</div>
+    <h2>Standardauswahl</h2>
+    <div class="info">Diese Personen erscheinen im täglichen Bericht und sind oben vorausgewählt.</div>
     <div id="personen" class="personen">…</div>
     <div class="zeile" style="margin-top:10px">
       <button id="personenSpeichern">Speichern</button>
@@ -231,12 +249,21 @@ async function personenLaden() {
     const r = await api("api/personen");
     if (!r.ok) { el.innerHTML = `<span class="fehler">${esc(r.meldung)}</span>`; return; }
     if (!r.personen.length) { el.innerHTML = `<span class="leer">Keine Personen in Home Assistant gefunden.</span>`; return; }
+    const chips = r.personen.map(p => `
+      <label title="${esc(p.entity_id)}"><input type="checkbox" value="${esc(p.entity_id)}" ${p.gewaehlt ? "checked" : ""}>
+        <span>${esc(p.name)}</span></label>`).join("");
+    $("rPersonen").innerHTML = chips;
+    $("aPersonen").innerHTML = chips;
     el.innerHTML = r.personen.map(p => `
       <label><input type="checkbox" value="${esc(p.entity_id)}" ${p.gewaehlt ? "checked" : ""}>
         ${esc(p.name)} <span class="klein">${esc(p.entity_id)}</span></label>`).join("");
   } catch (err) {
     el.innerHTML = `<span class="fehler">Fehler: ${esc(err.message)}</span>`;
   }
+}
+
+function gewaehlte(id) {
+  return [...document.querySelectorAll(`#${id} input[type=checkbox]:checked`)].map(b => b.value);
 }
 
 $("personenSpeichern").onclick = async () => {
@@ -319,7 +346,10 @@ $("aErstellen").onclick = async () => {
   btn.disabled = true;
   meldung($("aMeldung"), "Wird angelegt …");
   try {
+    const personen = gewaehlte("aPersonen");
+    if (!personen.length) throw new Error("Bitte mindestens eine Person auswählen.");
     const e = await api("api/automation", {
+      personen, mit_zeiten: $("aZeiten").checked,
       name: $("aName").value,
       zeitraum: $("aZeitraum").value,
       rhythmus: $("aRhythmus").value,
@@ -348,8 +378,12 @@ $("erstellen").onclick = async () => {
   btn.disabled = true;
   meldung($("meldung"), "Wird erstellt …");
   try {
+    const personen = gewaehlte("rPersonen");
+    if (!personen.length) throw new Error("Bitte mindestens eine Person auswählen.");
     const e = await api("api/erstellen", {
-      von: $("von").value, bis: $("bis").value || $("von").value, drucken: $("mitDruck").checked, mailen: $("mitMail").checked
+      von: $("von").value, bis: $("bis").value || $("von").value,
+      drucken: $("mitDruck").checked, mailen: $("mitMail").checked,
+      personen, mit_zeiten: $("mitZeiten").checked
     });
     if (e.fehler.length) {
       meldung($("meldung"), e.fehler.join(" · "), false);

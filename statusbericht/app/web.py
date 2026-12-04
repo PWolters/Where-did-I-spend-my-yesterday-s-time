@@ -122,9 +122,14 @@ def app_erstellen(d):
         daten = await request.json()
         von = _tag_aus(daten.get("von") or daten.get("datum"))
         bis = _tag_aus(daten.get("bis")) if daten.get("bis") else von
+        personen = daten.get("personen")
+        if personen is not None and not isinstance(personen, list):
+            raise web.HTTPBadRequest(text="personen muss eine Liste sein")
         ergebnis = await d.erstellen(von, bis,
                                      drucken_an=bool(daten.get("drucken")),
-                                     mailen_an=bool(daten.get("mailen")))
+                                     mailen_an=bool(daten.get("mailen")),
+                                     personen=personen or None,
+                                     mit_zeiten=daten.get("mit_zeiten"))
         return web.json_response(ergebnis)
 
     def _datei_aus(daten):
@@ -181,6 +186,10 @@ def app_erstellen(d):
         daten = await request.json()
         try:
             automation_id = "statusbericht_" + uuid.uuid4().hex[:12]
+            personen = daten.get("personen") or []
+            if not isinstance(personen, list):
+                raise ValueError("personen muss eine Liste sein")
+            namen = {p["entity_id"]: p["name"] for p in await d.personen_liste()}
             konfiguration = dienst_modul.automation_bauen(
                 slug=await d.ha.addon_slug(),
                 automation_id=automation_id,
@@ -192,8 +201,11 @@ def app_erstellen(d):
                 monatstag=daten.get("monatstag", 1),
                 drucken_an=bool(daten.get("drucken")),
                 mailen_an=bool(daten.get("mailen")),
+                personen=personen,
+                personen_namen=[namen.get(p, p) for p in personen],
+                mit_zeiten=bool(daten.get("mit_zeiten", True)),
             )
-        except (ValueError, TypeError) as e:
+        except Exception as e:
             return web.json_response({"ok": False, "meldung": str(e)})
         try:
             await d.ha.automation_speichern(automation_id, konfiguration)

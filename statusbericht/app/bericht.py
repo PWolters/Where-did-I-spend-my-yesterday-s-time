@@ -155,6 +155,35 @@ def dauer_text(sekunden):
     return f"{h} Std. {m:02d} Min."
 
 
+def uhrzeit(dt, tz, tagesende=None):
+    """Ortszeit als HH:MM; das Ende des Tages wird als 24:00 angezeigt."""
+    if tagesende is not None and dt >= tagesende:
+        return "24:00"
+    return dt.astimezone(tz).strftime("%H:%M")
+
+
+def ablauf_zeichnen(c, y, segmente, tz, farben, x, tagesende, platz):
+    """
+    Zeichnet je Abschnitt eine Zeile „07:40 – 08:05  ■ Büro  25 Min.“.
+    platz(y, hoehe) prüft den Platz und beginnt bei Bedarf eine neue Seite;
+    es gibt das (ggf. neue) y zurück.
+    """
+    zeile = 4.8 * mm
+    for von, bis, name in segmente:
+        y = platz(y, zeile)
+        c.setFont("Helvetica", 9.5)
+        c.setFillColor(colors.black)
+        c.drawString(x, y, f"{uhrzeit(von, tz)} – {uhrzeit(bis, tz, tagesende)}")
+        c.setFillColor(colors.HexColor(farben.get(name, "#607d8b")))
+        c.rect(x + 28 * mm, y - 0.5, 3 * mm, 3 * mm, stroke=0, fill=1)
+        c.setFillColor(colors.black)
+        c.drawString(x + 33 * mm, y, name[:45])
+        c.setFillColor(colors.HexColor("#616161"))
+        c.drawRightString(x + 125 * mm, y, dauer_text((bis - von).total_seconds()))
+        y -= zeile
+    return y
+
+
 def farben_zuordnen(alle_orte, eigene_farben=None):
     """Jeder Ort bekommt eine feste Farbe (eigene > Standard > Palette)."""
     zuordnung = dict(STANDARD_FARBEN)
@@ -173,10 +202,11 @@ def textfarbe_fuer(hexfarbe):
     return colors.black if helligkeit > 0.6 else colors.white
 
 
-def pdf_erzeugen(pfad, tag, tz, personen, farben, erstellt=None):
+def pdf_erzeugen(pfad, tag, tz, personen, farben, erstellt=None, mit_zeiten=True):
     """
-    personen: [{"name": "Peter", "segmente": [...]}, ...]
-    farben:   {"Zuhause": "#2e7d32", ...}
+    personen:   [{"name": "Peter", "segmente": [...]}, ...]
+    farben:     {"Zuhause": "#2e7d32", ...}
+    mit_zeiten: Abschnitt „Tagesablauf“ mit genauen Uhrzeiten anhängen
     """
     erstellt = erstellt or datetime.now(tz)
     start, ende = tagesgrenzen(tag, tz)
@@ -312,11 +342,51 @@ def pdf_erzeugen(pfad, tag, tz, personen, farben, erstellt=None):
             y -= 5.5 * mm
         y -= 3 * mm
 
-    # Fuß
-    c.setFont("Helvetica", 7.5)
-    c.setFillColor(colors.HexColor("#757575"))
-    c.drawString(rand, rand - 6 * mm,
-                 f"Erstellt am {erstellt.strftime('%d.%m.%Y um %H:%M')} Uhr · Home Assistant")
+    seite = [1]
+    unten_grenze = rand + 6 * mm
+
+    def fuss():
+        c.setFont("Helvetica", 7.5)
+        c.setFillColor(colors.HexColor("#757575"))
+        c.drawString(rand, rand - 6 * mm,
+                     f"Erstellt am {erstellt.strftime('%d.%m.%Y um %H:%M')} Uhr · Home Assistant")
+        c.drawRightString(breite - rand, rand - 6 * mm, f"Seite {seite[0]}")
+
+    def neue_seite():
+        fuss()
+        c.showPage()
+        seite[0] += 1
+        y = hoehe - rand
+        c.setFont("Helvetica", 9)
+        c.setFillColor(colors.HexColor("#616161"))
+        c.drawString(rand, y - 3 * mm,
+                     f"Statusbericht {WOCHENTAGE[tag.weekday()]}, {tag.strftime('%d.%m.%Y')}")
+        return y - 12 * mm
+
+    def platz(y, benoetigt):
+        return neue_seite() if y - benoetigt < unten_grenze else y
+
+    # Abschnitt: Tagesablauf mit genauen Uhrzeiten
+    if mit_zeiten:
+        y = platz(y - 6 * mm, 30 * mm)
+        c.setFont("Helvetica-Bold", 13)
+        c.setFillColor(colors.black)
+        c.drawString(rand, y, "Tagesablauf")
+        y -= 8 * mm
+        seitenhoehe = hoehe - rand - 12 * mm - unten_grenze
+        for person in personen:
+            # Block einer Person möglichst nicht auf zwei Seiten verteilen
+            block = 5.5 * mm + len(person["segmente"]) * 4.8 * mm
+            y = platz(y, block if block <= seitenhoehe else 16 * mm)
+            c.setFont("Helvetica-Bold", 10.5)
+            c.setFillColor(colors.black)
+            c.drawString(rand, y, person["name"])
+            y -= 5.5 * mm
+            y = ablauf_zeichnen(c, y, person["segmente"], tz, farben,
+                                rand + 6 * mm, ende, platz)
+            y -= 4 * mm
+
+    fuss()
     c.showPage()
     c.save()
 
@@ -352,7 +422,8 @@ def zeitraum_text(von, bis):
     return f"{von.strftime('%d.%m.%Y')} – {bis.strftime('%d.%m.%Y')} ({tage} Tage)"
 
 
-def pdf_zeitraum_erzeugen(pfad, von, bis, tz, personen, farben, erstellt=None, top_anzahl=5):
+def pdf_zeitraum_erzeugen(pfad, von, bis, tz, personen, farben, erstellt=None, top_anzahl=5,
+                          mit_zeiten=False):
     """
     personen: [{"name": "Peter", "segmente": [...]}, ...]  – Abschnitte über den
               ganzen Zeitraum (werden hier je Tag zugeschnitten)
@@ -521,6 +592,35 @@ def pdf_zeitraum_erzeugen(pfad, von, bis, tz, personen, farben, erstellt=None, t
             c.setFillColor(colors.HexColor("#616161"))
             c.drawRightString(rand + 125 * mm, y, dauer_text(sek / len(tage)))
             y -= 5.5 * mm
+
+        # Tagesablauf mit genauen Uhrzeiten, je Tag
+        if mit_zeiten:
+            def platz(y, benoetigt):
+                if y - benoetigt < unten_grenze:
+                    y = neue_seite() - 4 * mm
+                    c.setFont("Helvetica-Bold", 10)
+                    c.setFillColor(colors.black)
+                    c.drawString(rand, y, f"{person['name']} – Tagesablauf (Fortsetzung)")
+                    y -= 7 * mm
+                return y
+
+            y = platz(y - 6 * mm, 25 * mm)
+            c.setFont("Helvetica-Bold", 10.5)
+            c.setFillColor(colors.black)
+            c.drawString(rand, y, f"{person['name']} – Tagesablauf")
+            y -= 6.5 * mm
+            for tag in tage:
+                t_start, t_ende = tagesgrenzen(tag, tz)
+                tages_seg = segmente_schneiden(segmente, t_start, t_ende)
+                # einen Tag möglichst nicht auf zwei Seiten verteilen
+                y = platz(y, min(5 * mm + len(tages_seg) * 4.8 * mm, 120 * mm))
+                c.setFont("Helvetica-Bold", 9.5)
+                c.setFillColor(colors.HexColor("#424242"))
+                c.drawString(rand + 2 * mm, y,
+                             f"{WOCHENTAGE[tag.weekday()]}, {tag.strftime('%d.%m.%Y')}")
+                y -= 5 * mm
+                y = ablauf_zeichnen(c, y, tages_seg, tz, farben, rand + 6 * mm, t_ende, platz)
+                y -= 2.5 * mm
         person_auf_seite[0] = True
 
     fuss()
