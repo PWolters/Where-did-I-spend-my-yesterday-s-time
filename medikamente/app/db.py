@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS bestellungen (   -- verschickte Rezeptanforderungen
     meldung TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS freigaben (    -- Medikation für andere HA-Benutzer freigeben
+    person_id INTEGER NOT NULL,              -- wessen Medikation
+    an_person_id INTEGER NOT NULL,           -- wer sie sehen darf
+    recht TEXT NOT NULL,                     -- lesen | bestaetigen | bearbeiten
+    seit TEXT,
+    PRIMARY KEY (person_id, an_person_id)
+);
+
 CREATE TABLE IF NOT EXISTS mahlzeiten (   -- außerplanmäßig gegessen → Einnahmen verschieben
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     person_id INTEGER NOT NULL,
@@ -510,6 +518,29 @@ class Datenbank:
     def termin_offen(self, pers, geplant):
         return self.alle("SELECT * FROM einnahmen WHERE status = 'offen' AND geplant = ? "
                          "AND person_id = ?", geplant, pers)
+
+    # --- Freigaben --------------------------------------------------------
+
+    def freigaben(self, pers):
+        """Wem diese Person ihre Medikation freigegeben hat."""
+        return self.alle("SELECT f.*, p.name FROM freigaben f JOIN personen p ON p.id = f.an_person_id "
+                         "WHERE f.person_id = ? ORDER BY p.name", pers)
+
+    def freigaben_an(self, pers):
+        """Welche Medikationen dieser Person freigegeben wurden."""
+        return self.alle("SELECT f.*, p.name FROM freigaben f JOIN personen p ON p.id = f.person_id "
+                         "WHERE f.an_person_id = ? ORDER BY p.name", pers)
+
+    def freigabe(self, pers, an):
+        return self.eine("SELECT * FROM freigaben WHERE person_id = ? AND an_person_id = ?", pers, an)
+
+    def freigabe_setzen(self, pers, an, recht, jetzt):
+        self.ausfuehren("INSERT INTO freigaben (person_id, an_person_id, recht, seit) VALUES (?, ?, ?, ?) "
+                        "ON CONFLICT (person_id, an_person_id) DO UPDATE SET recht = excluded.recht",
+                        pers, an, recht, jetzt)
+
+    def freigabe_loeschen(self, pers, an):
+        return self.ausfuehren("DELETE FROM freigaben WHERE person_id = ? AND an_person_id = ?", pers, an)
 
     # --- Mahlzeiten -------------------------------------------------------
 

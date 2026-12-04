@@ -196,6 +196,10 @@ Zonen → Zonen; kleiner Radius, z. B. 50 m), die eigene Person unter
 - **Master** ist der **Eigentümer** der HA-Installation. Er sieht oben
   „👑 Ansicht von“ und kann jedes Profil öffnen und ändern. Lässt sich der
   Eigentümer nicht ermitteln, ist das zuerst angelegte Profil Master.
+- **Freigaben:** Jede Person kann ihre Medikation anderen Profilen freigeben
+  (nur ansehen / Einnahmen bestätigen / bearbeiten). Der Server prüft das bei
+  jeder Anfrage; Einstellungen und Freigaben ändert nur der Besitzer (oder der
+  Master).
 
 ## Sensoren
 

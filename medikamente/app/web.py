@@ -37,6 +37,27 @@ _LOGGER = logging.getLogger("medikamente.web")
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 
+# Freigaben: Rangfolge der Rechte und was eine Anfrage braucht
+RECHTE = {"lesen": 1, "bestaetigen": 2, "bearbeiten": 3}
+RECHT_TEXT = {"lesen": "nur ansehen", "bestaetigen": "ansehen und Einnahmen bestätigen",
+              "bearbeiten": "ansehen und bearbeiten"}
+# Einstellungen (Benachrichtigungen, Kontakte, persönliche Daten) und Freigaben
+# bleiben beim Besitzer – und beim Master
+NUR_BESITZER = re.compile(r"^/api/(einstellungen|zuruecksetzen|freigaben|test|rezept-test|mailtest)\b")
+BESTAETIGEN = re.compile(r"^/api/(genommen|gegessen|mahlzeit|spaeter|auslassen|einnahme|zusaetzlich"
+                         r"|tagebuch|schlaf)\b")
+
+
+def benoetigtes_recht(request):
+    pfad = request.path
+    if NUR_BESITZER.match(pfad):
+        return "besitzer"
+    if request.method in ("GET", "HEAD") or (request.method == "POST" and pfad == "/api/dokument"):
+        return "lesen"
+    if BESTAETIGEN.match(pfad):
+        return "bestaetigen"
+    return "bearbeiten"
+
 # Für den Barcode-Leser (WebAssembly) – sonst lädt der Browser langsamer
 mimetypes.add_type("application/wasm", ".wasm")
 
@@ -226,8 +247,8 @@ def app_erstellen(d):
     routes = web.RouteTableDef()
 
     def person(request):
-        """Profil, um das es geht: das eigene – oder, nur für den Master, ein gewähltes
-        (Parameter ?person=<id> bzw. Kopfzeile X-Person)."""
+        """Profil, um das es geht: das eigene – oder ein gewähltes (Parameter ?person=<id>
+        bzw. Kopfzeile X-Person), wenn man Master ist oder es freigegeben wurde."""
         eigen = eigene_person(request)
         gewuenscht = request.query.get("person") or request.headers.get("X-Person")
         if not gewuenscht:
@@ -239,10 +260,18 @@ def app_erstellen(d):
         if gewuenscht == eigen:
             return eigen
         uid, _ = benutzer(request)
-        if not d.ist_master(uid, eigen):
-            raise PermissionError("Nur der Master darf die Daten anderer Personen sehen und ändern")
         if not d.db.person(gewuenscht):
             raise ValueError("Diese Person gibt es nicht")
+        if d.ist_master(uid, eigen):
+            return gewuenscht
+        f = d.db.freigabe(gewuenscht, eigen)
+        if not f:
+            raise PermissionError("Diese Medikation ist nicht für dich freigegeben")
+        noetig = benoetigtes_recht(request)
+        if noetig == "besitzer":
+            raise PermissionError("Einstellungen und Freigaben kann nur die Person selbst ändern")
+        if RECHTE.get(f["recht"], 0) < RECHTE[noetig]:
+            raise PermissionError(f"Für dich freigegeben ist nur „{RECHT_TEXT.get(f['recht'], f['recht'])}“")
         return gewuenscht
 
     def eigene_person(request):
@@ -275,15 +304,68 @@ def app_erstellen(d):
             pers = eigene_person(request)
             p = d.db.person(pers)
             master = d.ist_master(uid, pers)
+            if master:
+                personen = [{"id": x["id"], "name": x["name"],
+                             "recht": "eigen" if x["id"] == pers else "master"} for x in d.db.personen()]
+            else:
+                personen = [{"id": p["id"], "name": p["name"], "recht": "eigen"}] + [
+                    {"id": f["person_id"], "name": f["name"], "recht": f["recht"]}
+                    for f in d.db.freigaben_an(pers)]
             return web.json_response({
                 "ok": True, "benutzer": name, "person": {"id": p["id"], "name": p["name"]},
-                "master": master,
-                "personen": [{"id": x["id"], "name": x["name"]} for x in d.db.personen()] if master else []})
+                "master": master, "personen": personen})
         except KeinProfil:
             frei = [{"id": p["id"], "name": p["name"]} for p in d.db.personen()
                     if not p["ha_user_id"]]
             return web.json_response({"ok": True, "benutzer": name, "person": None,
                                       "frei": frei, "kennung": bool(uid)})
+
+    # --- Freigaben ----------------------------------------------------------
+
+    @routes.get("/api/freigaben")
+    async def freigaben(request):
+        pers = person(request)
+        eigen = eigene_person(request)
+        vergeben = {f["an_person_id"]: f for f in d.db.freigaben(pers)}
+        return web.json_response({
+            "ok": True, "rechte": RECHT_TEXT,
+            "personen": [{"id": x["id"], "name": x["name"],
+                          "recht": vergeben[x["id"]]["recht"] if x["id"] in vergeben else None}
+                         for x in d.db.personen() if x["id"] != pers and x["ha_user_id"]],
+            "erhalten": [{"id": f["person_id"], "name": f["name"], "recht": f["recht"]}
+                         for f in d.db.freigaben_an(eigen)] if pers == eigen else []})
+
+    @routes.put("/api/freigaben/{an}")
+    async def freigabe_setzen(request):
+        pers = person(request)
+        an = int(request.match_info["an"])
+        empfaenger = d.db.person(an)
+        if an == pers or not empfaenger or not empfaenger["ha_user_id"]:
+            raise ValueError("An diese Person kann nicht freigegeben werden")
+        recht = (await request.json()).get("recht")
+        if not recht:
+            d.db.freigabe_loeschen(pers, an)
+            return web.json_response({"ok": True})
+        if recht not in RECHTE:
+            raise ValueError("Unbekanntes Recht")
+        neu = not d.db.freigabe(pers, an)
+        d.db.freigabe_setzen(pers, an, recht, d.text(d.jetzt()))
+        if neu:
+            besitzer = d.db.person(pers)
+            try:
+                await d.push(d.konfig(an)["benachrichtigen"], "👥 Medikation freigegeben",
+                             f"{besitzer['name']} hat dir die Medikation freigegeben "
+                             f"({RECHT_TEXT[recht]}). In der App oben unter „Ansicht von“.",
+                             f"medi_freigabe_{pers}_{an}", zeitkritisch=False)
+            except Exception as e:
+                _LOGGER.warning("Hinweis zur Freigabe nicht gesendet: %s", e)
+        return web.json_response({"ok": True})
+
+    @routes.delete("/api/freigaben/erhalten/{von}")
+    async def freigabe_abgeben(request):
+        """Eine erhaltene Freigabe selbst wieder entfernen."""
+        d.db.freigabe_loeschen(int(request.match_info["von"]), eigene_person(request))
+        return web.json_response({"ok": True})
 
     @routes.post("/api/profil")
     async def profil(request):

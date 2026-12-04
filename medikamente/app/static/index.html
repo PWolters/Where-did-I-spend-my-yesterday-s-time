@@ -133,6 +133,10 @@
   #fotoGross img { max-width: 100%; max-height: 80vh; border-radius: 12px; }
   #fotoGross .unter { position: absolute; bottom: 24px; left: 0; right: 0; text-align: center; color: #fff; font-size: 18px; }
   #masterLeiste { margin: 6px 0 12px; }
+  /* Freigabe „nur ansehen“: Knöpfe zum Ändern ausblenden (der Server prüft ohnehin) */
+  body.nurlesen section[data-seite=heute] button, body.nurlesen section[data-seite=medikamente] button,
+  body.nurlesen section[data-seite=plan] button:not([data-plan-pdf]), body.nurlesen [data-schlaf-bearbeiten],
+  body.nurlesen [data-schlaf-loeschen], body.nurlesen section[data-seite=tagebuch] [data-loeschen], body.nurlesen .schreiben { display: none !important; }
   #masterLeiste label { display: flex; align-items: center; gap: 10px; font-size: 16px; color: var(--leise); }
   #masterLeiste select { flex: 1; min-height: 40px; font-size: 17px; }
   #masterHinweis { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #fff3e0;
@@ -154,10 +158,10 @@
   <h1 id="titel">Medikamente</h1>
   <div class="datum" id="datum"></div>
   <div id="masterLeiste" hidden>
-    <label>👑 Ansicht von
+    <label><span id="masterSymbol">👑</span> Ansicht von
       <select id="masterWahl"></select>
     </label>
-    <div id="masterHinweis" hidden>Du siehst und änderst gerade die Daten von <b id="masterName"></b>.</div>
+    <div id="masterHinweis" hidden>Du siehst gerade die Medikation von <b id="masterName"></b><span id="masterRecht"></span>.</div>
   </div>
 
   <!-- ================= PROFIL ================= -->
@@ -178,7 +182,7 @@
   <section data-seite="heute">
     <div id="faelligKarte"></div>
 
-    <div class="karte">
+    <div class="karte schreiben">
       <h2>Wie bewegst du dich gerade?</h2>
       <div class="raster">
         <button class="zustand z-on" data-zustand="on">ON<br><small>gut beweglich</small></button>
@@ -214,7 +218,7 @@
       <div id="heuteListe"></div>
     </div>
 
-    <div class="karte">
+    <div class="karte schreiben">
       <h2>Zusätzliche Einnahme</h2>
       <div class="info">Außerhalb des Plans, z. B. eine Bedarfsdosis.</div>
       <label class="feld" style="margin-top:8px">Medikament <select id="zMed"></select></label>
@@ -410,6 +414,13 @@
       <label class="feld">Eigene E-Mail <input type="email" id="eMail" autocapitalize="off" placeholder="für Kopien der Rezeptanforderungen"></label>
       <div class="info">Nur für den Code auf dem Medikationsplan, den Praxis und Apotheke einscannen können (Format des bundeseinheitlichen Medikationsplans – Name und Geburtsdatum sind dort Pflicht). Ohne die Angaben entfällt dieser Code.</div>
       <div class="info" id="eBenutzer"></div>
+    </div>
+    <div class="karte" id="freigabenKarte">
+      <h2>👥 Freigaben</h2>
+      <div class="info">Gib deine Medikation anderen frei, die die App in Home Assistant nutzen – z. B. Partner oder Kinder. Sie wählen dich dann oben unter „Ansicht von“. Einstellungen wie Benachrichtigungen und Kontakte bleiben immer bei dir.</div>
+      <div id="freigabenListe" style="margin-top:10px"></div>
+      <div id="freigabenErhalten" style="margin-top:10px"></div>
+      <div class="meldung" id="freigabenMeldung"></div>
     </div>
     <div class="karte">
       <h2>Mitteilungen</h2>
@@ -705,11 +716,18 @@ function mitPerson(url) {
 }
 const _fetch = window.fetch.bind(window);
 window.fetch = (u, o) => _fetch(typeof u === "string" ? mitPerson(u) : u, o);
+const RECHT_HINWEIS = {master: " – als Master darfst du alles ändern", bearbeiten: " – du darfst sie bearbeiten",
+  bestaetigen: " – du darfst Einnahmen bestätigen, aber nichts am Plan ändern", lesen: " – nur ansehen"};
+function ansichtRecht() {
+  const p = allePersonen.find(x => x.id === (ansicht || eigeneId));
+  return p ? p.recht : "eigen";
+}
 function masterEinrichten(j) {
   eigeneId = j.person.id;
-  if (!j.master || j.personen.length < 2) { $("masterLeiste").hidden = true; ansicht = null; return; }
+  allePersonen = j.personen || [];
+  $("masterSymbol").textContent = j.master ? "👑" : "👥";
+  if (allePersonen.length < 2) { $("masterLeiste").hidden = true; ansicht = null; masterHinweisZeigen(); return; }
   $("masterLeiste").hidden = false;
-  allePersonen = j.personen;
   try { const g = Number(sessionStorage.getItem("ansicht")); if (j.personen.some(p => p.id === g)) ansicht = g; } catch (e) {}
   $("masterWahl").innerHTML = j.personen.map(p =>
     `<option value="${p.id}">${esc(p.name)}${p.id === eigeneId ? " (ich)" : ""}</option>`).join("");
@@ -720,15 +738,19 @@ function masterHinweisZeigen() {
   const fremd = ansicht && ansicht !== eigeneId;
   $("masterHinweis").hidden = !fremd;
   const p = allePersonen.find(x => x.id === (ansicht || eigeneId));
-  if (fremd) $("masterName").textContent = p ? p.name : "";
+  if (fremd) { $("masterName").textContent = p ? p.name : ""; $("masterRecht").textContent = RECHT_HINWEIS[ansichtRecht()] || ""; }
   if (p) $("titel").textContent = `Medikamente – ${p.name}`;
+  // Einstellungen anderer gibt es nur für den Master
+  const ohneEinst = fremd && ansichtRecht() !== "master";
+  document.querySelector('nav button[data-tab="einstellungen"]').hidden = ohneEinst;
+  document.body.classList.toggle("nurlesen", fremd && ansichtRecht() === "lesen");
 }
 $("masterWahl").onchange = () => {
   ansicht = Number($("masterWahl").value);
   try { sessionStorage.setItem("ansicht", ansicht); } catch (e) {}
   masterHinweisZeigen();
   const aktiv = document.querySelector("nav button.aktiv");
-  zeige(aktiv ? aktiv.dataset.tab : "heute");
+  zeige(aktiv && !aktiv.hidden ? aktiv.dataset.tab : "heute");
 };
 
 async function api(methode, pfad, body) {
@@ -764,7 +786,7 @@ async function ladeHeute() {
 
   const faellig = daten.gruppen.filter(g => g.faellig);
   const fk = $("faelligKarte");
-  const einrichten = daten.eingerichtet ? "" : `<div class="karte faellig"><h2>Noch keine Mitteilungen</h2>
+  const einrichten = daten.eingerichtet || (ansicht && ansicht !== eigeneId) ? "" : `<div class="karte faellig"><h2>Noch keine Mitteilungen</h2>
     <div class="info">Wähle unter <b>Einstellungen</b>, an welches Handy die Erinnerungen gehen.</div>
     <button class="primaer gross" onclick="zeige('einstellungen')">Zu den Einstellungen</button></div>`;
   if (faellig.length) {
@@ -1729,7 +1751,35 @@ function haken(el, liste, gewaehlt, name) {
       ${gewaehlt.includes(x.id) ? "checked" : ""}> ${esc(x.name)}<span class="info">${esc(x.id)}</span></label>`).join("")
     : `<div class="leer">Keine gefunden.</div>`;
 }
+async function ladeFreigaben() {
+  const f = await api("GET", "api/freigaben").catch(() => null);
+  if (!f) { $("freigabenKarte").hidden = true; return; }
+  $("freigabenKarte").hidden = false;
+  const optionen = (recht) => `<option value="">nicht freigegeben</option>` + Object.entries(f.rechte).map(([k, t]) =>
+    `<option value="${k}"${recht === k ? " selected" : ""}>${esc(t)}</option>`).join("");
+  $("freigabenListe").innerHTML = f.personen.length ? f.personen.map(p => `
+    <label class="feld">${esc(p.name)}
+      <select data-freigabe="${p.id}">${optionen(p.recht)}</select></label>`).join("")
+    : `<div class="info">Noch niemand sonst hat ein Profil in der App. Sobald sich jemand mit seinem Home-Assistant-Benutzer angemeldet hat, erscheint er hier.</div>`;
+  $("freigabenErhalten").innerHTML = f.erhalten.length ? `<b>Für dich freigegeben:</b><br>` + f.erhalten.map(e =>
+    `${esc(e.name)} (${esc(f.rechte[e.recht] || e.recht)}) <button class="klein" data-abgeben="${e.id}" style="padding:2px 8px;min-height:0">Entfernen</button>`).join("<br>") : "";
+  $("freigabenListe").querySelectorAll("select[data-freigabe]").forEach(sel => sel.onchange = async () => {
+    try {
+      await api("PUT", `api/freigaben/${sel.dataset.freigabe}`, {recht: sel.value || null});
+      const name = sel.closest("label").firstChild.textContent.trim();
+      melden("freigabenMeldung", sel.value ? `${name}: ${f.rechte[sel.value]}` : `Freigabe für ${name} entfernt`);
+    } catch (err) { melden("freigabenMeldung", err.message, true); }
+  });
+  $("freigabenErhalten").querySelectorAll("button[data-abgeben]").forEach(b => b.onclick = async () => {
+    if (await frage("Diese Freigabe für dich entfernen? Du siehst die Medikation dann nicht mehr.",
+        [{text: "Entfernen", wert: true, klasse: "gefahr"}, {text: "Abbrechen", wert: null}]) !== true) return;
+    try { await api("DELETE", `api/freigaben/erhalten/${b.dataset.abgeben}`); await ladeFreigaben(); masterEinrichten(await (await fetch("api/ich")).json()); }
+    catch (err) { melden("freigabenMeldung", err.message, true); }
+  });
+}
+
 async function ladeEinstellungen() {
+  ladeFreigaben();
   const j = await api("GET", "api/einstellungen");
   const w = j.werte, l = j.listen;
   $("eName").value = w.name || "";

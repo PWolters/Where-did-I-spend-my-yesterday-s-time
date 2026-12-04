@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.30.0
+- **Freigaben:** Jede Person kann ihre Medikation anderen App-Nutzern freigeben (Einstellen → 👥 Freigaben) – wählbar *nur ansehen*, *ansehen und Einnahmen bestätigen* oder *ansehen und bearbeiten*. Die freigegebene Person bekommt eine Mitteilung und wählt sie oben unter „👥 Ansicht von“; ein Hinweis zeigt, was sie darf. Einstellungen und Freigaben bleiben beim Besitzer. Erhaltene Freigaben lassen sich selbst entfernen
+- Bei *nur ansehen* sind die Knöpfe zum Ändern ausgeblendet; der Server prüft die Rechte bei jeder Anfrage
+
 ## 1.29.0
 - **Ankündigung vor der Einnahme:** standardmäßig 5 Minuten vorher erscheint „⏳ Medikamente 20:00“ lautlos auf Sperrbildschirm und Watch – schon mit „Genommen / Später / Auslassen“. Zur Einnahmezeit ersetzt die richtige Erinnerung (mit Ton) sie. Einstellbar unter Eskalation (0 = aus); berücksichtigt nach einer Mahlzeit verschobene Zeiten
 

@@ -626,7 +626,26 @@ Profil**.
 
 Damit Angehörige füreinander bestätigen können, trägt man sich gegenseitig als
 **Kontakt** ein ([4.5](#45-kontakte)) – den Plan des anderen sieht man dadurch
-nicht.
+nicht. Dafür gibt es **Freigaben**.
+
+### Freigaben
+
+Unter **Einstellen → 👥 Freigaben** stehen alle anderen, die die App mit ihrem
+Home-Assistant-Benutzer nutzen. Für jeden wählt man:
+
+| Recht | Darf |
+|---|---|
+| **nur ansehen** | Heute, Tagebuch, Vorrat, Plan, Bericht und Medikationsplan ansehen |
+| **ansehen und Einnahmen bestätigen** | dazu: Genommen / Später / Auslassen, Gegessen, Tagebuch und Schlaf eintragen |
+| **ansehen und bearbeiten** | dazu: Medikamente, Plan, Vorrat, Ärzte und Rezepte ändern |
+
+Wer eine Freigabe bekommt, erhält eine Mitteilung und findet die Person oben
+unter **👥 Ansicht von**. Ein oranger Hinweis zeigt, wessen Medikation offen
+ist und was man darf. **Einstellungen** (Benachrichtigungen, Kontakte,
+persönliche Daten) und die Freigaben selbst bleiben immer beim Besitzer.
+Freigaben lassen sich jederzeit ändern oder auf „nicht freigegeben“ zurücksetzen;
+wer eine Freigabe nicht mehr möchte, entfernt sie in derselben Karte unter
+„Für dich freigegeben“.
 
 ### Master
 
